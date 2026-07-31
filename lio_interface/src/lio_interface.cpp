@@ -21,11 +21,11 @@ LioInterface::LioInterface(const rclcpp::NodeOptions & options)
     odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/registered_odometry", 5);
 
     pcd_sub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
-        "/cloud_registered", rclcpp::SensorDataQoS(), 
+        "/cloud_registered", rclcpp::SensorDataQoS().reliable(), 
         std::bind(&LioInterface::pointCloudCallback, this, std::placeholders::_1));
 
     odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-        odometry_sub_, rclcpp::SensorDataQoS(),
+        odometry_sub_, rclcpp::SensorDataQoS().reliable(),
         std::bind(&LioInterface::odometryCallback, this, std::placeholders::_1));
 
     RCLCPP_INFO(this->get_logger(), MAG "LioInterface node is START" RST);

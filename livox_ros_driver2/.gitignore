@@ -1,10 +1,4 @@
-devel/
-build/
-install/
-log/
-
-.vscode/
-__pycache__/
-.catkin_workspace
-*.gv
-*.pdf
+.vscode
+build
+package.xml
+__pycache__

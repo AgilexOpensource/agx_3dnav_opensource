@@ -1,8 +1,17 @@
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    chassis_frame = LaunchConfiguration('chassis_frame')
+
+    declare_chassis_frame_arg = DeclareLaunchArgument(
+        'chassis_frame',
+        default_value='chassis',
+        description='Chassis frame name')
+
     sensor_interface_node = Node(
         package='sensor_interface',
         executable='sensor_interface_node',
@@ -11,7 +20,11 @@ def generate_launch_description():
         emulate_tty=True,
         parameters=[{
             'use_sim_time': True,
+            'chassis_frame': chassis_frame,
         }],
     )
 
-    return LaunchDescription([sensor_interface_node])
+    return LaunchDescription([
+        declare_chassis_frame_arg,
+        sensor_interface_node,
+    ])

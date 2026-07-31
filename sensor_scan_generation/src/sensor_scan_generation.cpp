@@ -8,7 +8,7 @@ SensorScanGeneration::SensorScanGeneration(const rclcpp::NodeOptions & options)
 
     lidar_frame_ = this->declare_parameter<std::string>("lidar_frame", "livox_frame");
     base_footprint_frame_ = this->declare_parameter<std::string>("base_footprint_frame", "base_footprint");
-    chassis_frame_ = this->declare_parameter<std::string>("chassis_frame", "chassis");
+    chassis_frame_ = this->declare_parameter<std::string>("chassis_frame", "base_link");
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
     tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_);
