@@ -44,7 +44,7 @@ def generate_launch_description():
                 "base_frame": "base_footprint",
                 "lidar_frame": "livox_frame",
                 "robot_base_frame": "base_footprint",
-                "prior_pcd_file": "/home/pio/Nav2_3D_ws/src/me_nav2_bringup/pcd/nav_test_4_27.pcd",
+                "prior_pcd_file": "/home/agilex/robot1_lite_nav_ws/src/tracer_ros2/tracer_bringup/pcd/test.pcd",
                 "input_cloud_topic": "/registered_scan",
             }
         ],

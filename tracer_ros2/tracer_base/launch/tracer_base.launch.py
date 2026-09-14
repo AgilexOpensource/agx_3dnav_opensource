@@ -13,7 +13,7 @@ def generate_launch_description():
     use_sim_time_arg = DeclareLaunchArgument('use_sim_time', default_value='false',
                                              description='Use simulation clock if true')
 
-    port_name_arg = DeclareLaunchArgument('port_name', default_value='can0',
+    port_name_arg = DeclareLaunchArgument('port_name', default_value='can_chassis',
                                          description='CAN bus name, e.g. can0')
     odom_frame_arg = DeclareLaunchArgument('odom_frame', default_value='odom',
                                            description='Odometry frame id')
@@ -44,6 +44,23 @@ def generate_launch_description():
                 'control_rate': launch.substitutions.LaunchConfiguration('control_rate'),
         }])
 
+    tf_node = launch_ros.actions.Node(
+            package="tf2_ros",
+            executable="static_transform_publisher",
+            name="base_footprint_to_base_link",
+            output="screen",
+            arguments=[
+                "--x", "0.0",
+                "--y", "0.0",
+                "--z", "0.1",
+                "--roll", "0.0",
+                "--pitch", "0.0",
+                "--yaw", "0.0",
+                "--frame-id", "base_footprint",
+                "--child-frame-id", "base_link",
+            ],
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         port_name_arg,        
@@ -53,5 +70,6 @@ def generate_launch_description():
         is_tracer_mini_arg,
         simulated_robot_arg,
         sim_control_rate_arg,
-        tracer_base_node
+        tracer_base_node,
+        # tf_node
     ])

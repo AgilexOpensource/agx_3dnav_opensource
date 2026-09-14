@@ -1,9 +1,15 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch_ros.actions import Node
 
 
 def generate_launch_description():
     remappings = [("/tf", "tf"), ("/tf_static", "tf_static")]
+    prior_pcd_file = os.path.join(
+        get_package_share_directory("tracer_bringup"), "pcd", "test.pcd"
+    )
 
     node = Node(
         package="global_relocalization_kiss_matcher",
@@ -30,10 +36,10 @@ def generate_launch_description():
                 "loop.overlap_threshold": 80.0,
                 "map_frame": "map",
                 "odom_frame": "odom",
-                "base_frame": "base_link",
+                "base_frame": "base_footprint",
                 "lidar_frame": "livox_frame",
-                "robot_base_frame": "base_link",
-                "prior_pcd_file": "/home/agilex/ros2_project/mini_cobot/src/scout/scout_bringup/pcd/test.pcd",
+                "robot_base_frame": "base_footprint",
+                "prior_pcd_file": prior_pcd_file,
                 "input_cloud_topic": "/registered_scan",
             }
         ],

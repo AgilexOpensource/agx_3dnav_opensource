@@ -19,8 +19,11 @@ def generate_launch_description():
         output='screen',
         parameters=[config_file],
         remappings=[
-            ('cloud_in', '/registered_scan'),   # 输入3d点云
-            ('scan', '/scan')               # 输出2d点云
+            # 使用 sensor_scan_generation 输出的同步点云。该点云与
+            # odom -> base_footprint TF 使用相同时间戳，避免 slam_toolbox
+            # 因原始 Livox 点云与 TF 时间错位而丢弃全部扫描。
+            ('cloud_in', '/lidar_frame_pcd'),
+            ('scan', '/scan')
         ]
     )
 

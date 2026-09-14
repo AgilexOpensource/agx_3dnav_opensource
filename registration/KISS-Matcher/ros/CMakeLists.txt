@@ -20,6 +20,10 @@ if (USE_ADDRESS_SANITIZER)
     add_link_options(-fsanitize=address -fsanitize-recover=address)
 endif()
 
+# The ROS workspace already provides TBB.  Set this in the parent scope so an
+# old nested-project cache with USE_SYSTEM_TBB=OFF cannot re-enable downloads.
+set(USE_SYSTEM_TBB ON)
+
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/kiss_matcher/ AND NOT IS_SYMLINK ${CMAKE_CURRENT_SOURCE_DIR})
   add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../cpp/kiss_matcher ${CMAKE_CURRENT_BINARY_DIR}/kiss_matcher)
 else()
@@ -34,14 +38,10 @@ else()
     #FetchContent_MakeAvailable(ext_kiss_matcher_core)
 endif()
 
-# Load small_gicp
-include(FetchContent)
-FetchContent_Declare(
-  small_gicp
-  GIT_REPOSITORY https://github.com/koide3/small_gicp
-  GIT_TAG master
-)
-FetchContent_MakeAvailable(small_gicp)
+# small_gicp is provided by the workspace (or a system installation).  Keeping
+# it as a regular package dependency lets colcon build it first and avoids a
+# network download during CMake configuration.
+find_package(small_gicp CONFIG REQUIRED)
 
 find_package(ament_cmake REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -110,7 +110,7 @@ ament_target_dependencies(kiss_matcher_sam
 target_link_libraries(kiss_matcher_sam
   kiss_matcher::kiss_matcher_core
   ${PCL_LIBRARIES}
-  small_gicp
+  small_gicp::small_gicp
   gtsam
 )
 
@@ -129,7 +129,7 @@ ament_target_dependencies(inter_frame_alignment
 target_link_libraries(inter_frame_alignment
   kiss_matcher::kiss_matcher_core
   ${PCL_LIBRARIES}
-  small_gicp
+  small_gicp::small_gicp
   gtsam
 )
 

@@ -172,7 +172,7 @@ class TracerMessenger {
   }
   void SetTracerMotionCommand(const geometry_msgs::msg::Twist::SharedPtr msg)
   {
-    tracer_->SetMotionCommand(msg->linear.x, msg->angular.z);
+    tracer_->SetMotionCommand(msg->linear.x, -msg->angular.z);
   }
 
   void LightCmdCallback(const tracer_msgs::msg::TracerLightCmd::SharedPtr msg) {
@@ -276,7 +276,7 @@ class TracerMessenger {
     tf_msg.transform.translation.z = 0.0;
     tf_msg.transform.rotation = odom_quat;
 
-    tf_broadcaster_->sendTransform(tf_msg);
+    //tf_broadcaster_->sendTransform(tf_msg);
 
     // publish odometry and tf messages
     nav_msgs::msg::Odometry odom_msg;
@@ -293,7 +293,7 @@ class TracerMessenger {
     odom_msg.twist.twist.linear.y = 0.0;
     odom_msg.twist.twist.angular.z = angular_speed;
 
-    odom_pub_->publish(odom_msg);
+    //odom_pub_->publish(odom_msg);
   }
 };
 }  // namespace westonrobot

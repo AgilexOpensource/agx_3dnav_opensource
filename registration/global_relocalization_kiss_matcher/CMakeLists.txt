@@ -35,13 +35,13 @@ endif()
 
 # Load small_gicp
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
-include(FetchContent)
-FetchContent_Declare(
-  small_gicp
-  GIT_REPOSITORY https://github.com/koide3/small_gicp
-  GIT_TAG master
-)
-FetchContent_MakeAvailable(small_gicp)
+#include(FetchContent)
+#FetchContent_Declare(
+#  small_gicp
+#  GIT_REPOSITORY https://github.com/koide3/small_gicp
+#  GIT_TAG master
+#)
+#FetchContent_MakeAvailable(small_gicp)
 
 find_package(ament_cmake REQUIRED)
 find_package(nav_msgs REQUIRED)

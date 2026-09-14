@@ -72,91 +72,6 @@ controller_server:
       GoalDist.scale: 24.0            # 轨迹接近目标的权重
       RotateToGoal.scale: 32.0        # 到达目标点附近时允许原地旋转对齐的权重
 
-# # 局部代价地图配置
-# local_costmap:
-#   local_costmap:
-#     ros__parameters:
-#       update_frequency: 5.0           # 代价地图更新频率（Hz）
-#       publish_frequency: 2.0          # 发布代价地图给RViz显示的频率
-#       global_frame: odom              # 局部代价地图的全局坐标系通常是odom
-#       robot_base_frame: base_link
-#       use_sim_time: False
-#       rolling_window: true            # 是否使用滑动窗口（机器人始终在地图中心）
-#       width: 3                        # 局部地图宽度（米）
-#       height: 3                       # 局部地图高度（米）
-#       resolution: 0.05                # 地图分辨率（米/像素）
-#       footprint: "[ [0.21, 0.195], [0.21, -0.195], [-0.21, -0.195], [-0.21, 0.195] ]" # 机器人轮廓，用于避障碰撞检测
-#       plugins: ["voxel_layer", "inflation_layer"] # 局部地图加载的层
-#       footprint_clearing_enabled: true
-#       combination_method: 1
-      
-#       # 障碍物层（体素层，支持3D点云，也可只用2D雷达）
-#       voxel_layer:
-#         plugin: "nav2_costmap_2d::VoxelLayer"
-#         enabled: True
-#         publish_voxel_map: True
-#         origin_z: 0.0
-#         z_resolution: 0.05
-#         z_voxels: 16
-#         max_obstacle_height: 2.0      # 超过此高度的障碍物不考虑
-#         mark_threshold: 0             # 判定为障碍物的击中次数阈值
-#         observation_sources: scan     # 数据源，下面会定义scan的具体参数
-#         scan:
-#           topic: /scan                # 雷达话题
-#           max_obstacle_height: 2.0
-#           clearing: True              # 是否能够清除已移动走的障碍物
-#           marking: True               # 是否能标记新障碍物
-#           data_type: "LaserScan"      # 数据类型
-#           raytrace_range: 5.0         # 用于清除视野内障碍物的最大光线追踪距离
-#           obstacle_range: 2.5         # 将障碍物插入代价地图的最大距离
-#           inf_is_valid: true
-
-#       # 膨胀层：在障碍物周围加上一层缓冲区，防止机器人擦边碰撞
-#       inflation_layer:
-#         plugin: "nav2_costmap_2d::InflationLayer"
-#         cost_scaling_factor: 3.0      # 距离障碍物越远，代价值下降的速度（越大下降越快）
-#         inflation_radius: 0.55        # 最大膨胀半径（米）
-
-# # 全局代价地图配置
-# global_costmap:
-#   global_costmap:
-#     ros__parameters:
-#       update_frequency: 1.0           # 全局代价地图更新不需要太快
-#       publish_frequency: 1.0
-#       global_frame: map               # 全局代价地图依赖静态地图
-#       robot_base_frame: base_link
-#       use_sim_time: False
-#       robot_radius: 0.22              # 简化机器人为圆形（如果设置了footprint，此项无效）
-#       resolution: 0.05
-#       track_unknown_space: true       # 是否追踪未知空间（用于探索）
-#       plugins: ["static_layer", "obstacle_layer", "inflation_layer"] # 全局地图图层
-#       footprint_clearing_enabled: true
-#       combination_method: 1
-      
-#       # 静态地图层（接收 map_server 提供的数据）
-#       static_layer:
-#         plugin: "nav2_costmap_2d::StaticLayer"
-#         map_subscribe_transient_local: True # QOS设置，确保能接收到迟来的地图话题
-      
-#       # 全局障碍物层
-#       obstacle_layer:
-#         plugin: "nav2_costmap_2d::ObstacleLayer"
-#         enabled: True
-#         observation_sources: scan
-#         scan:
-#           topic: /scan
-#           max_obstacle_height: 2.0
-#           clearing: True
-#           marking: True
-#           data_type: "LaserScan"
-#           raytrace_range: 5.0
-#           obstacle_range: 2.5
-          
-#       inflation_layer:
-#         plugin: "nav2_costmap_2d::InflationLayer"
-#         cost_scaling_factor: 3.0
-#         inflation_radius: 0.55
-
 # 局部代价地图
 local_costmap:
   local_costmap:
@@ -196,7 +111,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0  # 代价衰减速度因子，越小，机器离的越远
-        inflation_radius: 0.55    # 膨胀半径，越大，机器人离的越远
+        inflation_radius: 0.15    # 膨胀半径，越大，机器人离的越远
 
 # 全局代价地图
 global_costmap:
@@ -237,7 +152,7 @@ global_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.55
+        inflation_radius: 0.35
 
 # 静态地图服务器配置
 map_server:

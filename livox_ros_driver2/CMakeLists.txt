@@ -54,12 +54,14 @@ find_package(PCL REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(nlohmann_json REQUIRED)
 
 
 # APR
 find_package(PkgConfig)
 
 pkg_check_modules(APR apr-1)
+pkg_check_modules(TINYXML2 REQUIRED tinyxml2)
 
 
 #######################################################
@@ -211,6 +213,17 @@ rclcpp_components_register_node(
     ${PROJECT_NAME}_node
 )
 
+  add_executable(get_lidar_host src/get_lidar_host.cpp)
+  target_link_libraries(get_lidar_host
+    ${PROJECT_NAME}
+    ${TINYXML2_LIBRARIES}
+    nlohmann_json::nlohmann_json
+    ament_index_cpp::ament_index_cpp
+  )
+  ament_target_dependencies(get_lidar_host rclcpp ament_index_cpp)
+  
+  # 安装
+  install(TARGETS get_lidar_host DESTINATION lib/${PROJECT_NAME})
 
 
 #######################################################
