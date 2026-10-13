@@ -39,6 +39,7 @@ struct GICPConfig {
 struct LoopClosureConfig {
   bool verbose_                    = false;
   bool enable_global_registration_ = true;
+  bool use_quatro_                 = false;
   bool is_multilayer_env_          = false;
   size_t num_submap_keyframes_     = 11;
   size_t num_inliers_threshold_    = 100;

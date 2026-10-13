@@ -7,8 +7,14 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     remappings = [("/tf", "tf"), ("/tf_static", "tf_static")]
+    package_share = get_package_share_directory(
+        "global_relocalization_kiss_matcher"
+    )
+    params_file = os.path.join(
+        package_share, "config", "global_kiss_matcher_relocalization.yaml"
+    )
     prior_pcd_file = os.path.join(
-        get_package_share_directory("tracer_bringup"), "pcd", "test.pcd"
+        get_package_share_directory("tracer_bringup"), "pcd", "map.pcd"
     )
 
     node = Node(
@@ -18,31 +24,15 @@ def generate_launch_description():
         output="screen",
         emulate_tty=True,
         remappings=remappings,
-        parameters=[
-            {
-                "num_threads": 4,
-                "num_neighbors": 10,
-                "global_leaf_size": 0.25,
-                "registered_leaf_size": 0.25,
-                "max_dist_sq": 1.0,
-                "voxel_resolution": 0.25,
-                "use_global_initialization": True,
-                "use_kiss_recovery": True,
-                "gicp_max_consecutive_failures": 2,
-                "recovery_min_points": 1000,
-                "recovery_cooldown_sec": 2.0,
-                "verify_kiss_with_gicp": True,
-                "loop.num_inliers_threshold": 3,
-                "loop.overlap_threshold": 80.0,
-                "map_frame": "map",
-                "odom_frame": "odom",
-                "base_frame": "base_footprint",
-                "lidar_frame": "livox_frame",
-                "robot_base_frame": "base_footprint",
-                "prior_pcd_file": prior_pcd_file,
-                "input_cloud_topic": "/registered_scan",
-            }
-        ],
+        parameters=[params_file, {"prior_pcd_file": prior_pcd_file}],
     )
 
-    return LaunchDescription([node])
+    tf_broadcaster = Node(
+        package="global_relocalization_kiss_matcher",
+        executable="map_odom_tf_broadcaster",
+        output="screen",
+        remappings=remappings,
+        parameters=[params_file],
+    )
+
+    return LaunchDescription([node, tf_broadcaster])

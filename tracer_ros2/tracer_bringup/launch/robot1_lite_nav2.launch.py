@@ -12,7 +12,9 @@ def generate_launch_description():
 
     # 配置文件与地图路径
     params_file = os.path.join(me_share_path, 'config', 'nav2_params.yaml')
-    map_yaml_file = os.path.join(me_share_path, 'maps', 'map22.yaml')
+    # map.pgm is only 3.1 m wide and cannot contain the poses produced by the
+    # 27.6 m wide test.pcd. map22 covers the full navigation area.
+    map_yaml_file = os.path.join(me_share_path, 'maps', 'map.yaml')
     rviz_file = os.path.join(me_share_path, 'rviz', 'nav2.rviz')
     
     # 是否使用仿真时间
@@ -27,8 +29,23 @@ def generate_launch_description():
         launch_arguments={
             'params_file': params_file,
             'use_sim_time': str(use_sim_time),
-            'autostart': 'True'
+            'autostart': 'False'
         }.items()
+    )
+
+    # Keep Nav2 inactive until the relocalizer reports a valid pose. The gate
+    # also pauses navigation if localization is subsequently lost.
+    localization_gate_cmd = Node(
+        package='tracer_bringup',
+        executable='localization_nav2_gate.py',
+        name='localization_nav2_gate',
+        output='screen',
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'valid_debounce_sec': 1.5,
+            'invalid_debounce_sec': 2.0,
+            'minimum_transition_interval_sec': 5.0,
+        }]
     )
 
     # 独立启动 Map Server
@@ -68,6 +85,7 @@ def generate_launch_description():
     # 组合 LaunchDescription 返回
     ld = LaunchDescription()
     ld.add_action(navigation_cmd)
+    ld.add_action(localization_gate_cmd)
     ld.add_action(map_server_cmd)
     ld.add_action(lifecycle_manager_map_cmd)
     ld.add_action(rviz_cmd)

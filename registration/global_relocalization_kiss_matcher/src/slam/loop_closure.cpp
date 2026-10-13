@@ -4,7 +4,11 @@ using namespace kiss_matcher;
 
 LoopClosure::LoopClosure(const LoopClosureConfig &config, const rclcpp::Logger &logger)
     : config_(config), logger_(logger) {
-  config_.matcher_config_ = kiss_matcher::KISSMatcherConfig(config_.voxel_res_, false);
+  // The input clouds are already voxelized by the relocalization node. QUATRO
+  // constrains the global rotation estimate to the dominant yaw axis, which is
+  // substantially more stable for a ground robot in corridor-like scenes.
+  config_.matcher_config_ =
+      kiss_matcher::KISSMatcherConfig(config_.voxel_res_, false, config_.use_quatro_);
 
   auto &gc          = config_.gicp_config_;
   gc.max_corr_dist_ = config_.voxel_res_ * gc.scale_factor_for_corr_dist_;
@@ -260,6 +264,9 @@ RegOutput LoopClosure::coarseToFineAlignment(const pcl::PointCloud<PointType> &s
     const auto &fine_output = icpAlignment(*coarse_aligned_, tgt);
     reg_output              = fine_output;
     reg_output.pose_        = fine_output.pose_ * coarse_alignment;
+    // Preserve the global match evidence. icpAlignment() creates a new
+    // RegOutput and otherwise discards the coarse matcher's inlier count.
+    reg_output.num_final_inliers_ = num_inliers;
 
     // Use this cloud to debug whether the transformation is correct.
     // *debug_cloud_        = transformPcd(src, reg_output.pose_);

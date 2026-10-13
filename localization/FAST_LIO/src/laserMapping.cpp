@@ -94,6 +94,8 @@ double filter_size_corner_min = 0, filter_size_surf_min = 0, filter_size_map_min
 double cube_len = 0, HALF_FOV_COS = 0, FOV_DEG = 0, total_distance = 0, lidar_end_time = 0, first_lidar_time = 0.0;
 int    effct_feat_num = 0, time_log_counter = 0, scan_count = 0, publish_count = 0;
 int    iterCount = 0, feats_down_size = 0, NUM_MAX_ITERATIONS = 0, laserCloudValidNum = 0, pcd_save_interval = -1, pcd_index = 0;
+int    pcd_save_filter_interval = 20, accumulated_map_scans = 0;
+double pcd_save_voxel_size = 0.2, last_accumulated_lidar_time = -1.0;
 bool   point_selected_surf[100000] = {0};
 bool   lidar_pushed, flg_first_scan = true, flg_exit = false, flg_EKF_inited;
 bool   scan_pub_en = false, dense_pub_en = false, scan_body_pub_en = false;
@@ -578,38 +580,68 @@ void publish_effect_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Shar
     pubLaserCloudEffect->publish(laserCloudFullRes3);
 }
 
+void filter_accumulated_map()
+{
+    if (pcl_wait_pub->empty() || pcd_save_voxel_size <= 0.0) return;
+
+    pcl::VoxelGrid<PointType> map_filter;
+    map_filter.setLeafSize(
+        pcd_save_voxel_size, pcd_save_voxel_size, pcd_save_voxel_size);
+    map_filter.setInputCloud(pcl_wait_pub);
+
+    PointCloudXYZI filtered_map;
+    map_filter.filter(filtered_map);
+    pcl_wait_pub->swap(filtered_map);
+}
+
+void accumulate_map_for_saving()
+{
+    // The map timer may run repeatedly without a new LiDAR frame.  Never append
+    // the same frame twice, otherwise the saved map grows even while stationary.
+    if (feats_down_world->empty() ||
+        std::abs(lidar_end_time - last_accumulated_lidar_time) < 1e-9)
+    {
+        return;
+    }
+
+    // feats_down_world has already been transformed by map_incremental().  Reuse
+    // it instead of transforming the full dense scan a second time.
+    *pcl_wait_pub += *feats_down_world;
+    last_accumulated_lidar_time = lidar_end_time;
+    accumulated_map_scans++;
+
+    // Periodically remove points that occupy the same voxel.  This bounds map
+    // growth by explored volume rather than by runtime.
+    if (pcd_save_filter_interval > 0 &&
+        accumulated_map_scans % pcd_save_filter_interval == 0)
+    {
+        filter_accumulated_map();
+    }
+}
+
 void publish_map(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudMap)
 {
-    PointCloudXYZI::Ptr laserCloudFullRes(dense_pub_en ? feats_undistort : feats_down_body);
-    int size = laserCloudFullRes->points.size();
-    PointCloudXYZI::Ptr laserCloudWorld( \
-                    new PointCloudXYZI(size, 1));
-
-    for (int i = 0; i < size; i++)
+    if (pcl_wait_pub->empty() ||
+        (pubLaserCloudMap->get_subscription_count() == 0 &&
+         pubLaserCloudMap->get_intra_process_subscription_count() == 0))
     {
-        RGBpointBodyToWorld(&laserCloudFullRes->points[i], \
-                            &laserCloudWorld->points[i]);
+        return;
     }
-    *pcl_wait_pub += *laserCloudWorld;
 
     sensor_msgs::msg::PointCloud2 laserCloudmsg;
     pcl::toROSMsg(*pcl_wait_pub, laserCloudmsg);
-    // laserCloudmsg.header.stamp = ros::Time().fromSec(lidar_end_time);
     laserCloudmsg.header.stamp = get_ros_time(lidar_end_time);
     laserCloudmsg.header.frame_id = "camera_init";
     pubLaserCloudMap->publish(laserCloudmsg);
-
-    // sensor_msgs::msg::PointCloud2 laserCloudMap;
-    // pcl::toROSMsg(*featsFromMap, laserCloudMap);
-    // laserCloudMap.header.stamp = get_ros_time(lidar_end_time);
-    // laserCloudMap.header.frame_id = "camera_init";
-    // pubLaserCloudMap->publish(laserCloudMap);
 }
 
-void save_to_pcd()
+bool save_to_pcd()
 {
+    if (pcl_wait_pub->empty()) return false;
+
+    filter_accumulated_map();
     pcl::PCDWriter pcd_writer;
-    pcd_writer.writeBinary(map_file_path, *pcl_wait_pub);
+    return pcd_writer.writeBinary(map_file_path, *pcl_wait_pub) == 0;
 }
 
 template<typename T>
@@ -831,6 +863,8 @@ public:
         this->declare_parameter<bool>("mapping.extrinsic_est_en", true);
         this->declare_parameter<bool>("pcd_save.pcd_save_en", false);
         this->declare_parameter<int>("pcd_save.interval", -1);
+        this->declare_parameter<double>("pcd_save.voxel_size", 0.2);
+        this->declare_parameter<int>("pcd_save.filter_interval", 20);
         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
 
@@ -867,8 +901,27 @@ public:
         this->get_parameter_or<bool>("mapping.extrinsic_est_en", extrinsic_est_en, true);
         this->get_parameter_or<bool>("pcd_save.pcd_save_en", pcd_save_en, false);
         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
+        this->get_parameter_or<double>("pcd_save.voxel_size", pcd_save_voxel_size, 0.2);
+        this->get_parameter_or<int>(
+            "pcd_save.filter_interval", pcd_save_filter_interval, 20);
         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
+
+        if (pcd_save_voxel_size <= 0.0)
+        {
+            RCLCPP_WARN(
+                this->get_logger(),
+                "pcd_save.voxel_size must be positive; using filter_size_map=%.3f",
+                filter_size_map_min);
+            pcd_save_voxel_size = filter_size_map_min;
+        }
+        if (pcd_save_filter_interval <= 0)
+        {
+            RCLCPP_WARN(
+                this->get_logger(),
+                "pcd_save.filter_interval must be positive; using 20");
+            pcd_save_filter_interval = 20;
+        }
 
         RCLCPP_INFO(this->get_logger(), "p_pre->lidar_type %d", p_pre->lidar_type);
 
@@ -1067,6 +1120,10 @@ private:
             t3 = omp_get_wtime();
             map_incremental();
             t5 = omp_get_wtime();
+
+            // Saving a map no longer requires publishing the ever-growing
+            // /Laser_map topic.  Accumulate one downsampled copy per LiDAR frame.
+            if (map_pub_en || pcd_save_en) accumulate_map_for_saving();
             
             /******* Publish points *******/
             if (path_en)                         publish_path(pubPath_);
@@ -1114,12 +1171,14 @@ private:
 
     void map_save_callback(std_srvs::srv::Trigger::Request::ConstSharedPtr req, std_srvs::srv::Trigger::Response::SharedPtr res)
     {
+        (void)req;
         RCLCPP_INFO(this->get_logger(), "Saving map to %s...", map_file_path.c_str());
         if (pcd_save_en)
         {
-            save_to_pcd();
-            res->success = true;
-            res->message = "Map saved.";
+            res->success = save_to_pcd();
+            res->message = res->success ?
+                "Map saved with " + std::to_string(pcl_wait_pub->size()) + " points." :
+                "Map is empty or could not be saved.";
         }
         else
         {

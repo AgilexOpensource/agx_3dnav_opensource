@@ -112,7 +112,7 @@ add_tab "07 SLAM Toolbox" 11 \
   "ros2 launch tracer_bringup slam_toolbox.launch.py use_sim_time:=false"
 
 add_tab "08 Nav2 与 RViz" 13 \
-  "ros2 launch tracer_bringup scout_nav2_bringup.launch.py"
+  "ros2 launch tracer_bringup robot1_lite_nav2.launch.py"
 
 "$TERMINAL_COMMAND" "${terminal_args[@]}"
 

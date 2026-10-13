@@ -10,6 +10,11 @@ LioInterface::LioInterface(const rclcpp::NodeOptions & options)
     this->get_parameter("odometry_sub", odometry_sub_);
 
     base_frame_to_lidar_initialized_ = false;
+    // tf2::Transform's default constructor does not guarantee an identity
+    // transform.  Point clouds can arrive before the first odometry callback,
+    // so initialise it explicitly and do not publish until the static
+    // base-to-lidar transform has been resolved.
+    tf_odom_to_lidar_odom_.setIdentity();
 
     data_position_ = std::make_shared<lio_interface::data_>();
 
@@ -45,8 +50,20 @@ LioInterface::~LioInterface(){
  */
 void LioInterface::pointCloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg){
 
+    if (!base_frame_to_lidar_initialized_) {
+        RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 5000,
+            "Dropping /cloud_registered until base_link -> livox_frame is initialized");
+        return;
+    }
+
     auto out = std::make_shared<sensor_msgs::msg::PointCloud2>();
     pcl_ros::transformPointCloud("odom", tf_odom_to_lidar_odom_, *msg, *out);
+    // Keep the sensor acquisition time.  The downstream scan/odometry
+    // synchronizer relies on this stamp to publish an odom TF for the same
+    // instant as the generated LaserScan.
+    out->header.stamp = msg->header.stamp;
+    out->header.frame_id = "odom";
     pcd_pub_->publish(*out);
 
 }

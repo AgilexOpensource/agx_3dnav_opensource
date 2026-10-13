@@ -50,6 +50,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(pcl_conversions REQUIRED)
@@ -178,6 +179,7 @@ ament_target_dependencies(global_kiss_matcher_relocalization_node
   rclcpp_components
   sensor_msgs
   geometry_msgs
+  std_srvs
   nav_msgs
   visualization_msgs
   tf2_ros
@@ -189,6 +191,14 @@ rclcpp_components_register_node(global_kiss_matcher_relocalization_node
   EXECUTABLE global_kiss_matcher_relocalization_exec
 )
 
+add_executable(map_odom_tf_broadcaster src/map_odom_tf_broadcaster.cpp)
+ament_target_dependencies(map_odom_tf_broadcaster
+  rclcpp
+  geometry_msgs
+  std_msgs
+  tf2_ros
+)
+
 install(TARGETS
   registration_visualizer
   run_kiss_matcher
@@ -196,12 +206,22 @@ install(TARGETS
   inter_frame_alignment
   global_small_gicp_relocalization_node
   global_kiss_matcher_relocalization_node
+  map_odom_tf_broadcaster
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
 install(DIRECTORY launch config rviz
   DESTINATION share/${PROJECT_NAME}
+)
+
+# The rclcpp_components generated executables dlopen these libraries at
+# runtime.  Exporting them also installs the standard ament library-path
+# environment hook, so a freshly sourced workspace can locate the component
+# libraries without relying on an LD_LIBRARY_PATH inherited from an old shell.
+ament_export_libraries(
+  global_small_gicp_relocalization_node
+  global_kiss_matcher_relocalization_node
 )
 
 ament_package()

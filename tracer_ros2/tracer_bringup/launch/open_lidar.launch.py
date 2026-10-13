@@ -1,7 +1,8 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -9,6 +10,7 @@ def include_package_launch(
     package_name,
     launch_file,
     launch_directory="launch",
+    condition=None,
 ):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -17,11 +19,13 @@ def include_package_launch(
                 launch_directory,
                 launch_file,
             ])
-        )
+        ),
+        condition=condition,
     )
 
 
 def generate_launch_description():
+    mode = LaunchConfiguration("mode")
     livox_delay = LaunchConfiguration("livox_delay")
     fast_lio_delay = LaunchConfiguration("fast_lio_delay")
     lio_interface_delay = LaunchConfiguration("lio_interface_delay")
@@ -41,13 +45,15 @@ def generate_launch_description():
         "mapping.launch.py",
     )
 
-    # lio_interface = include_package_launch(
-    #     "lio_interface",
-    #     "lio_interface_launch.py",
-    # )
-    lio_interface = include_package_launch(
+    mapping_lio_interface = include_package_launch(
+        "lio_interface",
+        "lio_interface_launch.py",
+        condition=IfCondition(PythonExpression(["'", mode, "' == 'mapping'"])),
+    )
+    nav_lio_interface = include_package_launch(
         "lio_interface",
         "fastlio_lio_interface_launch.py",
+        condition=IfCondition(PythonExpression(["'", mode, "' == 'nav'"])),
     )
     sensor_scan_generation = include_package_launch(
         "sensor_scan_generation",
@@ -60,6 +66,12 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            "mode",
+            default_value="mapping",
+            choices=["mapping", "nav"],
+            description="Select the LIO interface launch mode.",
+        ),
         DeclareLaunchArgument("livox_delay", default_value="1.0"),
         DeclareLaunchArgument("fast_lio_delay", default_value="5.0"),
         DeclareLaunchArgument("lio_interface_delay", default_value="7.0"),
@@ -70,7 +82,10 @@ def generate_launch_description():
         ),
         TimerAction(period=livox_delay, actions=[livox_driver]),
         TimerAction(period=fast_lio_delay, actions=[fast_lio]),
-        TimerAction(period=lio_interface_delay, actions=[lio_interface]),
+        TimerAction(
+            period=lio_interface_delay,
+            actions=[mapping_lio_interface, nav_lio_interface],
+        ),
         TimerAction(
             period=scan_generation_delay,
             actions=[sensor_scan_generation],

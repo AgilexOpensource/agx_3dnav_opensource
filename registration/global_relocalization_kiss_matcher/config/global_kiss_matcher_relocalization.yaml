@@ -1,0 +1,72 @@
+kiss_matcher_relocalization:
+  ros__parameters:
+    num_threads: 4
+    num_neighbors: 10
+    global_leaf_size: 0.25
+    registered_leaf_size: 0.25
+    # Global seeds are refined from a wide basin to the map resolution.
+    coarse_leaf_size: 0.8
+    medium_leaf_size: 0.5
+    fine_leaf_size: 0.25
+    coarse_max_dist_sq: 9.0
+    medium_max_dist_sq: 2.25
+    coarse_gicp_min_inlier_ratio: 0.2
+    medium_gicp_min_inlier_ratio: 0.45
+    max_dist_sq: 1.0
+    voxel_resolution: 0.25
+    accumulation_window_size: 30
+    max_accumulated_points: 150000
+    global_initialization_period_ms: 1000
+    tracking_period_ms: 500
+    recovery_period_ms: 2000
+    # Confirm global hypotheses on substantially different scan windows. This
+    # prevents the same ambiguous corridor match from being counted repeatedly.
+    initial_confirmation_count: 3
+    initial_confirmation_min_new_scans: 10
+    initial_confirmation_translation_delta: 0.2
+    initial_confirmation_rotation_delta: 0.0872665
+    recovery_confirmation_count: 3
+    recovery_confirmation_min_new_scans: 10
+    recovery_confirmation_translation_delta: 0.2
+    recovery_confirmation_rotation_delta: 0.0872665
+    # RViz initial pose is approximate. Permit one larger correction before
+    # switching to the tighter continuous-tracking jump limits below.
+    initial_result_max_translation_delta: 2.0
+    initial_result_max_rotation_delta: 0.7
+    max_result_translation_delta: 0.5
+    max_result_rotation_delta: 0.35
+    # Startup and kidnapped-robot recovery both retain true global search.
+    # Recovery is validated by independent scan windows, not by proximity to
+    # the obsolete last pose.
+    use_global_initialization: true
+    use_kiss_recovery: true
+    # Runtime logs showed good 95%+ overlap but stopped at 20/20 iterations.
+    # 5 cm map resolution does not benefit from millimetre-level termination.
+    gicp_max_iterations: 64
+    gicp_translation_epsilon: 0.02
+    gicp_rotation_epsilon: 0.0174533
+    gicp_min_inlier_ratio: 0.7
+    gicp_max_error_per_inlier: 1.0
+    gicp_min_consecutive_successes: 3
+    gicp_max_consecutive_failures: 5
+    recovery_min_points: 1000
+    recovery_cooldown_sec: 2.0
+    verify_kiss_with_gicp: true
+    # QUATRO constrains a ground robot's global rotation to the dominant yaw.
+    loop.use_quatro: true
+    loop.num_inliers_threshold: 10
+    # The live scan covers only a local slice of the 9.3 M point global map.
+    # Runtime samples are typically 15-30%; 80% can never recover.
+    loop.overlap_threshold: 30.0
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_footprint
+    lidar_frame: livox_frame
+    robot_base_frame: base_footprint
+    input_cloud_topic: /registered_scan
+
+map_odom_tf_broadcaster:
+  ros__parameters:
+    broadcast_rate_hz: 20.0
+    # Stop refreshing a stale TF if the relocalizer dies or stops publishing.
+    result_timeout_sec: 3.0

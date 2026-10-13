@@ -1,45 +1,54 @@
+// Copyright 2026 AgileX Robotics
+
 #include "sensor_scan_generation/sensor_scan_generation.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sensor_scan_generation
 {
 
 SensorScanGeneration::SensorScanGeneration(const rclcpp::NodeOptions & options)
 : Node("sensor_scan_generation", options){
-
     lidar_frame_ = this->declare_parameter<std::string>("lidar_frame", "livox_frame");
-    base_footprint_frame_ = this->declare_parameter<std::string>("base_footprint_frame", "base_footprint");
+    base_footprint_frame_ =
+        this->declare_parameter<std::string>("base_footprint_frame", "base_footprint");
     chassis_frame_ = this->declare_parameter<std::string>("chassis_frame", "base_link");
+    sync_tolerance_sec_ = this->declare_parameter<double>("sync_tolerance_sec", 0.05);
+    sync_tolerance_sec_ = std::max(0.001, sync_tolerance_sec_);
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
     tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_);
     br_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
-    pub_laser_cloud_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/lidar_frame_pcd", 2);
-    // pub_base_footprint_odometry_ = this->create_publisher<nav_msgs::msg::Odometry>("/base_footprint_odometry", 2);
-    pub_base_footprint_odometry_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 2);
+    pub_laser_cloud_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
+        "/lidar_frame_pcd", rclcpp::SensorDataQoS().keep_last(2));
+    pub_base_footprint_odometry_ = this->create_publisher<nav_msgs::msg::Odometry>(
+        "/odom", rclcpp::QoS(10).reliable());
 
-    rmw_qos_profile_t qos_profile = {
-        RMW_QOS_POLICY_HISTORY_KEEP_LAST,
-        1,
-        RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT,
-        RMW_QOS_POLICY_DURABILITY_VOLATILE,
-        RMW_QOS_DEADLINE_DEFAULT,
-        RMW_QOS_LIFESPAN_DEFAULT,
-        RMW_QOS_POLICY_LIVELINESS_SYSTEM_DEFAULT,
-        RMW_QOS_LIVELINESS_LEASE_DURATION_DEFAULT,
-        false};
+    const auto input_qos = rclcpp::SensorDataQoS().keep_last(20).reliable();
+    laser_cloud_sub_ =
+        std::make_shared<message_filters::Subscriber<sensor_msgs::msg::PointCloud2>>();
+    odometry_sub_ = std::make_shared<message_filters::Subscriber<nav_msgs::msg::Odometry>>();
+    laser_cloud_sub_->subscribe(
+        this, "/registered_scan", input_qos.get_rmw_qos_profile());
+    odometry_sub_->subscribe(
+        this, "/registered_odometry", input_qos.get_rmw_qos_profile());
 
-    laser_cloud_sub_.subscribe(this, "/registered_scan", qos_profile);
-    odometry_sub_.subscribe(this, "/registered_odometry", qos_profile);
+    SyncPolicy sync_policy(30);
+    sync_policy.setMaxIntervalDuration(rclcpp::Duration::from_seconds(sync_tolerance_sec_));
+    synchronizer_ = std::make_shared<message_filters::Synchronizer<SyncPolicy>>(
+        sync_policy);
+    synchronizer_->connectInput(*laser_cloud_sub_, *odometry_sub_);
+    synchronizer_->registerCallback(
+        std::bind(
+            &SensorScanGeneration::synchronizedHandler, this,
+            std::placeholders::_1, std::placeholders::_2));
 
-    sync_ = std::make_unique<message_filters::Synchronizer<SyncPolicy>>(
-        SyncPolicy(100), odometry_sub_, laser_cloud_sub_);
-    sync_->registerCallback(std::bind(
-        &SensorScanGeneration::laserCloudAndOdometryHandler, this, std::placeholders::_1,
-        std::placeholders::_2));
-
-    RCLCPP_INFO(this->get_logger(), MAG "SensorScanGeneration node is START" RST);
-
+    RCLCPP_INFO(
+        this->get_logger(),
+        MAG "SensorScanGeneration node is START (scan/odometry tolerance: %.3f s)" RST,
+        sync_tolerance_sec_);
 }
 
 SensorScanGeneration::~SensorScanGeneration()
@@ -47,56 +56,62 @@ SensorScanGeneration::~SensorScanGeneration()
     RCLCPP_INFO(this->get_logger(), MAG "SensorScanGeneration node is OVER" RST);
 }
 
-/**
- * @brief 获取 odom 和 lidar_frame 之间的变换;
- *        获取 lidar_frame 和 base_footprint 之间的变换;
- *        获取 lidar_frame 和 chassis 之间的变换;
- * 
- *        计算 odom 和 chassis 之间的变换;
- *        计算 odom 和 base_footprint 之间的变换;
- * 
- *        发布 odom 和 base_footprint 之间的变换;
- *        
- */
-void SensorScanGeneration::laserCloudAndOdometryHandler(
-    const nav_msgs::msg::Odometry::ConstSharedPtr & odometry_msg,
-    const sensor_msgs::msg::PointCloud2::ConstSharedPtr & pcd_msg)
+void SensorScanGeneration::synchronizedHandler(
+    const sensor_msgs::msg::PointCloud2::ConstSharedPtr pcd_msg,
+    const nav_msgs::msg::Odometry::ConstSharedPtr odometry_msg)
 {
-    RCLCPP_INFO(this->get_logger(), BLU "Received synchronized odometry and point cloud messages" RST);
-    tf2::Transform tf_lidar_to_chassis;
-    tf2::Transform tf_odom_to_chassis;
-    tf2::Transform tf_odom_to_base_footprint_;
+    const rclcpp::Time scan_stamp(pcd_msg->header.stamp);
+    const rclcpp::Time odometry_stamp(odometry_msg->header.stamp);
+    const double stamp_delta = std::abs((scan_stamp - odometry_stamp).seconds());
+    if (stamp_delta > sync_tolerance_sec_) {
+        RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 5000,
+            "Dropping unsynchronized scan/odometry pair: delta=%.3f s, limit=%.3f s",
+            stamp_delta, sync_tolerance_sec_);
+        return;
+    }
+
+    if (!initializeStaticTransform(scan_stamp)) {
+        return;
+    }
+
     tf2::Transform tf_odom_to_lidar;
-
     tf2::fromMsg(odometry_msg->pose.pose, tf_odom_to_lidar);
-    tf_lidar_to_base_footprint_ = getTransform(lidar_frame_, base_footprint_frame_, pcd_msg->header.stamp);
-    tf_lidar_to_chassis = getTransform(lidar_frame_, chassis_frame_, pcd_msg->header.stamp);
-
-    tf_odom_to_chassis = tf_odom_to_lidar * tf_lidar_to_chassis;
-    tf_odom_to_base_footprint_ = tf_odom_to_lidar * tf_lidar_to_base_footprint_;
-
-    publishTransform(
-    tf_odom_to_base_footprint_, odometry_msg->header.frame_id, base_footprint_frame_, pcd_msg->header.stamp);
-    publishOdometry(
-    tf_odom_to_base_footprint_, odometry_msg->header.frame_id, base_footprint_frame_, pcd_msg->header.stamp);
+    const tf2::Transform tf_odom_to_base_footprint =
+        tf_odom_to_lidar * tf_lidar_to_base_footprint_;
 
     sensor_msgs::msg::PointCloud2 out;
     pcl_ros::transformPointCloud(lidar_frame_, tf_odom_to_lidar.inverse(), *pcd_msg, out);
+    out.header.stamp = pcd_msg->header.stamp;
+    out.header.frame_id = lidar_frame_;
+
+    publishTransform(
+        tf_odom_to_base_footprint, odometry_msg->header.frame_id,
+        base_footprint_frame_, scan_stamp);
+    publishOdometry(
+        tf_odom_to_base_footprint, odometry_msg->header.frame_id,
+        base_footprint_frame_, scan_stamp);
     pub_laser_cloud_->publish(out);
 }
 
-tf2::Transform SensorScanGeneration::getTransform(
-  const std::string & target_frame, const std::string & source_frame, const rclcpp::Time & time)
+bool SensorScanGeneration::initializeStaticTransform(const rclcpp::Time & time)
 {
+    if (static_transform_initialized_) {
+        return true;
+    }
+
     try {
-    auto transform_stamped = tf_buffer_->lookupTransform(
-        target_frame, source_frame, rclcpp::Time(0), rclcpp::Duration::from_seconds(0.5));
-    tf2::Transform transform;
-    tf2::fromMsg(transform_stamped.transform, transform);
-    return transform;
-    } catch (tf2::TransformException & ex) {
-    RCLCPP_WARN(this->get_logger(), "TF lookup failed: %s. Returning identity.", ex.what());
-    return tf2::Transform::getIdentity();
+        const auto transform_stamped = tf_buffer_->lookupTransform(
+            lidar_frame_, base_footprint_frame_, time, rclcpp::Duration::from_seconds(0.2));
+        tf2::fromMsg(transform_stamped.transform, tf_lidar_to_base_footprint_);
+        static_transform_initialized_ = true;
+        return true;
+    } catch (const tf2::TransformException & ex) {
+        RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 5000,
+            "Dropping registered odometry: TF lookup %s <- %s failed: %s",
+            lidar_frame_.c_str(), base_footprint_frame_.c_str(), ex.what());
+        return false;
     }
 }
 
@@ -113,7 +128,8 @@ void SensorScanGeneration::publishTransform(
 }
 
 void SensorScanGeneration::publishOdometry(
-  const tf2::Transform & transform, std::string parent_frame, const std::string & child_frame,
+  const tf2::Transform & transform, const std::string & parent_frame,
+  const std::string & child_frame,
   const rclcpp::Time & stamp)
 {
   nav_msgs::msg::Odometry out;
@@ -127,19 +143,14 @@ void SensorScanGeneration::publishOdometry(
   out.pose.pose.position.z = origin.z();
   out.pose.pose.orientation = tf2::toMsg(transform.getRotation());
 
-  static tf2::Transform previous_transform;
-  static auto previous_time = std::chrono::steady_clock::now();
-  const auto current_time = std::chrono::steady_clock::now();
-
-  const double dt =
-    std::chrono::duration_cast<std::chrono::nanoseconds>(current_time - previous_time).count() *
-    1e-9;
+  const double dt = has_previous_odometry_ ? (stamp - previous_odometry_stamp_).seconds() : 0.0;
 
   if (dt > 0) {
-    const auto linear_velocity = (transform.getOrigin() - previous_transform.getOrigin()) / dt;
+    const auto linear_velocity =
+      (transform.getOrigin() - previous_odom_to_base_footprint_.getOrigin()) / dt;
 
     const tf2::Quaternion q_diff =
-      transform.getRotation() * previous_transform.getRotation().inverse();
+      transform.getRotation() * previous_odom_to_base_footprint_.getRotation().inverse();
     const auto angular_velocity = q_diff.getAxis() * q_diff.getAngle() / dt;
 
     out.twist.twist.linear.x = linear_velocity.x();
@@ -150,8 +161,9 @@ void SensorScanGeneration::publishOdometry(
     out.twist.twist.angular.z = angular_velocity.z();
   }
 
-  previous_transform = transform;
-  previous_time = current_time;
+  previous_odom_to_base_footprint_ = transform;
+  previous_odometry_stamp_ = stamp;
+  has_previous_odometry_ = true;
 
   pub_base_footprint_odometry_->publish(out);
 }

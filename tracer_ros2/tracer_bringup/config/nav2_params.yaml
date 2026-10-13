@@ -44,6 +44,7 @@ controller_server:
     # 局部控制器(DWB)配置
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
+      transform_tolerance: 0.2
       debug_trajectory_details: True
       min_vel_x: -0.26                  # 最小线速度（不支持倒车设为0，支持可设为负）
       min_vel_y: 0.0                  # Y方向速度（差速车为0）
@@ -80,6 +81,7 @@ local_costmap:
       publish_frequency: 10.0         # 对应提高可视化发布频率
       global_frame: odom              # 保持 odom 保证局部里程计平滑
       robot_base_frame: base_footprint
+      transform_tolerance: 0.2
       use_sim_time: False
       rolling_window: true
       width: 6                        # 保持 5x5 米的开阔局部窗口
@@ -111,7 +113,7 @@ local_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0  # 代价衰减速度因子，越小，机器离的越远
-        inflation_radius: 0.15    # 膨胀半径，越大，机器人离的越远
+        inflation_radius: 0.3    # 必须大于机器人内切半径 0.205 m
 
 # 全局代价地图
 global_costmap:
@@ -152,7 +154,7 @@ global_costmap:
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
-        inflation_radius: 0.35
+        inflation_radius: 0.3
 
 # 静态地图服务器配置
 map_server:
@@ -204,8 +206,8 @@ behavior_server:
     # 行为的具体参数调整
     local_frame: odom
     global_frame: map
-    robot_base_frame: base_link
-    transform_tolerance: 0.1
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.2
     simulate_ahead_time: 2.0          # 行为执行前，预测碰撞的安全时间限制
     max_rotational_vel: 1.0
     min_rotational_vel: 0.4
