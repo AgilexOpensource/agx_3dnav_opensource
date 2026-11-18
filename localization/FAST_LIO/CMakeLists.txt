@@ -60,6 +60,7 @@ find_package(visualization_msgs REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(livox_ros_driver2 REQUIRED)
+find_package(sensor_scan_generation REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
 set(dependencies
@@ -74,6 +75,7 @@ set(dependencies
   pcl_ros
   pcl_conversions
   livox_ros_driver2
+  sensor_scan_generation
 )
 
 # Thirdparty libraries
@@ -114,6 +116,24 @@ else()
 endif()
 
 ament_target_dependencies(fastlio_mapping ${dependencies})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_async_voxel_map test/test_async_voxel_map.cpp)
+  target_include_directories(test_async_voxel_map PRIVATE include ${PCL_INCLUDE_DIRS})
+  target_link_libraries(test_async_voxel_map ${PCL_LIBRARIES} pthread)
+  ament_add_gtest(test_latest_message_publisher test/test_latest_message_publisher.cpp)
+  target_include_directories(test_latest_message_publisher PRIVATE include)
+  target_link_libraries(test_latest_message_publisher pthread)
+  ament_add_gtest(test_incremental_voxel_map test/test_incremental_voxel_map.cpp)
+  target_include_directories(test_incremental_voxel_map PRIVATE include ${PCL_INCLUDE_DIRS})
+  target_link_libraries(test_incremental_voxel_map ${PCL_LIBRARIES})
+
+  ament_add_gtest(test_mid360_preprocess test/test_mid360_preprocess.cpp src/preprocess.cpp)
+  target_include_directories(test_mid360_preprocess PRIVATE src ${PCL_INCLUDE_DIRS})
+  target_link_libraries(test_mid360_preprocess ${PCL_LIBRARIES})
+  ament_target_dependencies(test_mid360_preprocess rclcpp sensor_msgs pcl_conversions livox_ros_driver2)
+endif()
 
 # ---------------- Install --------------- #
 install(TARGETS fastlio_mapping

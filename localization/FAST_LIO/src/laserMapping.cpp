@@ -61,6 +61,10 @@
 #include <geometry_msgs/msg/vector3.hpp>
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include "preprocess.h"
+#include "incremental_voxel_map.hpp"
+#include "async_voxel_map.hpp"
+#include "latest_message_publisher.hpp"
+#include "sensor_scan_generation/sensor_scan_generation.hpp"
 #include <ikd-Tree/ikd_Tree.h>
 
 #define INIT_TIME           (0.1)
@@ -94,7 +98,6 @@ double filter_size_corner_min = 0, filter_size_surf_min = 0, filter_size_map_min
 double cube_len = 0, HALF_FOV_COS = 0, FOV_DEG = 0, total_distance = 0, lidar_end_time = 0, first_lidar_time = 0.0;
 int    effct_feat_num = 0, time_log_counter = 0, scan_count = 0, publish_count = 0;
 int    iterCount = 0, feats_down_size = 0, NUM_MAX_ITERATIONS = 0, laserCloudValidNum = 0, pcd_save_interval = -1, pcd_index = 0;
-int    pcd_save_filter_interval = 20, accumulated_map_scans = 0;
 double pcd_save_voxel_size = 0.2, last_accumulated_lidar_time = -1.0;
 bool   point_selected_surf[100000] = {0};
 bool   lidar_pushed, flg_first_scan = true, flg_exit = false, flg_EKF_inited;
@@ -303,7 +306,8 @@ void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::UniquePtr msg)
     lidar_buffer.push_back(ptr);
     time_buffer.push_back(cur_time);
     last_timestamp_lidar = cur_time;
-    s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
+    if (runtime_pos_log && scan_count < MAXN)
+        s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
     mtx_buffer.unlock();
     sig_buffer.notify_all();
 }
@@ -344,7 +348,8 @@ void livox_pcl_cbk(const livox_ros_driver2::msg::CustomMsg::UniquePtr msg)
     lidar_buffer.push_back(ptr);
     time_buffer.push_back(last_timestamp_lidar);
     
-    s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
+    if (runtime_pos_log && scan_count < MAXN)
+        s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
     mtx_buffer.unlock();
     sig_buffer.notify_all();
 }
@@ -486,63 +491,19 @@ void map_incremental()
     kdtree_incremental_time = omp_get_wtime() - st_time;
 }
 
-PointCloudXYZI::Ptr pcl_wait_pub(new PointCloudXYZI());
+fast_lio::AsyncVoxelMap<PointType> saved_map;
 PointCloudXYZI::Ptr pcl_wait_save(new PointCloudXYZI());
-void publish_frame_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull)
+sensor_msgs::msg::PointCloud2::SharedPtr make_frame_world(bool dense)
 {
-    if(scan_pub_en)
-    {
-        PointCloudXYZI::Ptr laserCloudFullRes(dense_pub_en ? feats_undistort : feats_down_body);
-        int size = laserCloudFullRes->points.size();
-        PointCloudXYZI::Ptr laserCloudWorld( \
-                        new PointCloudXYZI(size, 1));
-
-        for (int i = 0; i < size; i++)
-        {
-            RGBpointBodyToWorld(&laserCloudFullRes->points[i], \
-                                &laserCloudWorld->points[i]);
-        }
-
-        sensor_msgs::msg::PointCloud2 laserCloudmsg;
-        pcl::toROSMsg(*laserCloudWorld, laserCloudmsg);
-        // laserCloudmsg.header.stamp = ros::Time().fromSec(lidar_end_time);
-        laserCloudmsg.header.stamp = get_ros_time(lidar_end_time);
-        laserCloudmsg.header.frame_id = "camera_init";
-        pubLaserCloudFull->publish(laserCloudmsg);
-        publish_count -= PUBFRAME_PERIOD;
-    }
-
-    /**************** save map ****************/
-    /* 1. make sure you have enough memories
-    /* 2. noted that pcd save will influence the real-time performences **/
-    /*
-    if (pcd_save_en)
-    {
-        int size = feats_undistort->points.size();
-        PointCloudXYZI::Ptr laserCloudWorld( \
-                        new PointCloudXYZI(size, 1));
-
-        for (int i = 0; i < size; i++)
-        {
-            RGBpointBodyToWorld(&feats_undistort->points[i], \
-                                &laserCloudWorld->points[i]);
-        }
-        *pcl_wait_save += *laserCloudWorld;
-
-        static int scan_wait_num = 0;
-        scan_wait_num ++;
-        if (pcl_wait_save->size() > 0 && pcd_save_interval > 0  && scan_wait_num >= pcd_save_interval)
-        {
-            pcd_index ++;
-            string all_points_dir(string(string(ROOT_DIR) + "PCD/scans_") + to_string(pcd_index) + string(".pcd"));
-            pcl::PCDWriter pcd_writer;
-            cout << "current scan saved to /PCD/" << all_points_dir << endl;
-            pcd_writer.writeBinary(all_points_dir, *pcl_wait_save);
-            pcl_wait_save->clear();
-            scan_wait_num = 0;
-        }
-    }
-    */
+    const auto &points = dense ? feats_undistort : feats_down_body;
+    PointCloudXYZI world(points->size(), 1);
+    for (std::size_t i = 0; i < points->size(); ++i)
+        RGBpointBodyToWorld(&points->points[i], &world.points[i]);
+    auto message = std::make_shared<sensor_msgs::msg::PointCloud2>();
+    pcl::toROSMsg(world, *message);
+    message->header.stamp = get_ros_time(lidar_end_time);
+    message->header.frame_id = "camera_init";
+    return message;
 }
 
 void publish_frame_body(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull_body)
@@ -580,24 +541,9 @@ void publish_effect_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Shar
     pubLaserCloudEffect->publish(laserCloudFullRes3);
 }
 
-void filter_accumulated_map()
-{
-    if (pcl_wait_pub->empty() || pcd_save_voxel_size <= 0.0) return;
-
-    pcl::VoxelGrid<PointType> map_filter;
-    map_filter.setLeafSize(
-        pcd_save_voxel_size, pcd_save_voxel_size, pcd_save_voxel_size);
-    map_filter.setInputCloud(pcl_wait_pub);
-
-    PointCloudXYZI filtered_map;
-    map_filter.filter(filtered_map);
-    pcl_wait_pub->swap(filtered_map);
-}
-
 void accumulate_map_for_saving()
 {
-    // The map timer may run repeatedly without a new LiDAR frame.  Never append
-    // the same frame twice, otherwise the saved map grows even while stationary.
+    // Never insert the same LiDAR frame twice.
     if (feats_down_world->empty() ||
         std::abs(lidar_end_time - last_accumulated_lidar_time) < 1e-9)
     {
@@ -606,42 +552,38 @@ void accumulate_map_for_saving()
 
     // feats_down_world has already been transformed by map_incremental().  Reuse
     // it instead of transforming the full dense scan a second time.
-    *pcl_wait_pub += *feats_down_world;
+    saved_map.insert(*feats_down_world);
     last_accumulated_lidar_time = lidar_end_time;
-    accumulated_map_scans++;
-
-    // Periodically remove points that occupy the same voxel.  This bounds map
-    // growth by explored volume rather than by runtime.
-    if (pcd_save_filter_interval > 0 &&
-        accumulated_map_scans % pcd_save_filter_interval == 0)
-    {
-        filter_accumulated_map();
-    }
 }
 
 void publish_map(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudMap)
 {
-    if (pcl_wait_pub->empty() ||
+    if (saved_map.size() == 0 ||
         (pubLaserCloudMap->get_subscription_count() == 0 &&
          pubLaserCloudMap->get_intra_process_subscription_count() == 0))
     {
         return;
     }
 
-    sensor_msgs::msg::PointCloud2 laserCloudmsg;
-    pcl::toROSMsg(*pcl_wait_pub, laserCloudmsg);
-    laserCloudmsg.header.stamp = get_ros_time(lidar_end_time);
-    laserCloudmsg.header.frame_id = "camera_init";
-    pubLaserCloudMap->publish(laserCloudmsg);
+    const auto stamp = get_ros_time(lidar_end_time);
+    saved_map.withCloud([pubLaserCloudMap, stamp](const PointCloudXYZI &map) {
+        sensor_msgs::msg::PointCloud2 message;
+        pcl::toROSMsg(map, message);
+        message.header.stamp = stamp;
+        message.header.frame_id = "camera_init";
+        pubLaserCloudMap->publish(message);
+    });
 }
 
-bool save_to_pcd()
+bool save_to_pcd(std::size_t &saved_points)
 {
-    if (pcl_wait_pub->empty()) return false;
-
-    filter_accumulated_map();
-    pcl::PCDWriter pcd_writer;
-    return pcd_writer.writeBinary(map_file_path, *pcl_wait_pub) == 0;
+    const auto path = map_file_path;
+    const auto result = saved_map.withCloud([path](const PointCloudXYZI &map) {
+        pcl::PCDWriter writer;
+        return std::make_pair(!map.empty() && writer.writeBinary(path, map) == 0, map.size());
+    }).get();
+    saved_points = result.second;
+    return result.first;
 }
 
 template<typename T>
@@ -864,6 +806,7 @@ public:
         this->declare_parameter<bool>("pcd_save.pcd_save_en", false);
         this->declare_parameter<int>("pcd_save.interval", -1);
         this->declare_parameter<double>("pcd_save.voxel_size", 0.2);
+        // Accepted for compatibility; map voxels are now updated every frame.
         this->declare_parameter<int>("pcd_save.filter_interval", 20);
         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
@@ -902,26 +845,17 @@ public:
         this->get_parameter_or<bool>("pcd_save.pcd_save_en", pcd_save_en, false);
         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
         this->get_parameter_or<double>("pcd_save.voxel_size", pcd_save_voxel_size, 0.2);
-        this->get_parameter_or<int>(
-            "pcd_save.filter_interval", pcd_save_filter_interval, 20);
         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
 
-        if (pcd_save_voxel_size <= 0.0)
+        if (!std::isfinite(pcd_save_voxel_size) || pcd_save_voxel_size <= 0.0)
         {
             RCLCPP_WARN(
                 this->get_logger(),
-                "pcd_save.voxel_size must be positive; using filter_size_map=%.3f",
-                filter_size_map_min);
-            pcd_save_voxel_size = filter_size_map_min;
+                "pcd_save.voxel_size must be finite and positive; using 0.2 m");
+            pcd_save_voxel_size = 0.2;
         }
-        if (pcd_save_filter_interval <= 0)
-        {
-            RCLCPP_WARN(
-                this->get_logger(),
-                "pcd_save.filter_interval must be positive; using 20");
-            pcd_save_filter_interval = 20;
-        }
+        saved_map.setVoxelSize(pcd_save_voxel_size);
 
         RCLCPP_INFO(this->get_logger(), "p_pre->lidar_type %d", p_pre->lidar_type);
 
@@ -958,17 +892,19 @@ public:
 
         /*** debug record ***/
         // FILE *fp;
-        string pos_log_dir = root_dir + "/Log/pos_log.txt";
-        fp = fopen(pos_log_dir.c_str(),"w");
-
-        // ofstream fout_pre, fout_out, fout_dbg;
-        fout_pre.open(DEBUG_FILE_DIR("mat_pre.txt"),ios::out);
-        fout_out.open(DEBUG_FILE_DIR("mat_out.txt"),ios::out);
-        fout_dbg.open(DEBUG_FILE_DIR("dbg.txt"),ios::out);
-        if (fout_pre && fout_out)
-            cout << "~~~~"<<ROOT_DIR<<" file opened" << endl;
-        else
-            cout << "~~~~"<<ROOT_DIR<<" doesn't exist" << endl;
+        if (runtime_pos_log)
+        {
+            string pos_log_dir = root_dir + "/Log/pos_log.txt";
+            fp = fopen(pos_log_dir.c_str(), "w");
+            fout_pre.open(DEBUG_FILE_DIR("mat_pre.txt"), ios::out);
+            fout_out.open(DEBUG_FILE_DIR("mat_out.txt"), ios::out);
+            fout_dbg.open(DEBUG_FILE_DIR("dbg.txt"), ios::out);
+            if (!fp || !fout_pre || !fout_out)
+            {
+                RCLCPP_WARN(this->get_logger(), "Cannot open position logs; disabling runtime_pos_log_enable");
+                runtime_pos_log = false;
+            }
+        }
 
         /*** ROS subscribe initialization ***/
         if (p_pre->lidar_type == AVIA)
@@ -979,14 +915,58 @@ public:
         {
             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
         }
-        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
+        const bool imu_sensor_qos = this->declare_parameter<bool>("common.imu_sensor_qos", false);
+        // The navigation cloud relay must not make time-critical IMU samples
+        // wait behind reliable retransmissions. Keep a deep sensor-data queue.
+        const rclcpp::QoS imu_qos = imu_sensor_qos ?
+            rclcpp::QoS(rclcpp::SensorDataQoS().keep_last(2000)) : rclcpp::QoS(10);
+        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, imu_qos, imu_cbk);
         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);
-        pubLaserCloudMap_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/Laser_map", 20);
+        pubLaserCloudMap_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/Laser_map", 1);
         pubOdomAftMapped_ = this->create_publisher<nav_msgs::msg::Odometry>("/Odometry", 20);
         pubPath_ = this->create_publisher<nav_msgs::msg::Path>("/path", 20);
         tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+
+        world_cloud_worker_ = std::make_unique<fast_lio::LatestMessagePublisher<sensor_msgs::msg::PointCloud2>>(
+            [this](const sensor_msgs::msg::PointCloud2 &message) {
+                try { pubLaserCloudFull_->publish(message); }
+                catch (const std::exception &e) {
+                    if (rclcpp::ok()) RCLCPP_WARN(this->get_logger(), "Cloud visualization publish failed: %s", e.what());
+                }
+            });
+        if (this->declare_parameter<bool>("scan_pipeline.enabled", false))
+        {
+            std::vector<rclcpp::Parameter> pipeline_parameters{
+                rclcpp::Parameter("use_fastlio_input", true),
+                rclcpp::Parameter("in_process_input", true),
+                rclcpp::Parameter("publish_scan", true),
+                rclcpp::Parameter("use_sim_time", this->get_parameter("use_sim_time").as_bool())};
+            const auto target_frame = this->declare_parameter<string>("scan_pipeline.target_frame", "livox_frame");
+            pipeline_parameters.emplace_back("scan.target_frame", target_frame);
+            const std::vector<std::pair<string, double>> defaults{
+                {"min_height", 0.2}, {"max_height", 1.0},
+                {"angle_min", -3.14159}, {"angle_max", 3.14159}, {"angle_increment", 0.0087},
+                {"scan_time", 0.1}, {"range_min", 0.05}, {"range_max", 70.0}, {"inf_epsilon", 1.0}};
+            for (const auto &entry : defaults)
+                pipeline_parameters.emplace_back("scan." + entry.first,
+                    this->declare_parameter<double>("scan_pipeline." + entry.first, entry.second));
+            pipeline_parameters.emplace_back("scan.use_inf",
+                this->declare_parameter<bool>("scan_pipeline.use_inf", true));
+            const auto output_namespace = this->declare_parameter<string>("scan_pipeline.output_namespace", "");
+            std::vector<string> arguments{"--ros-args", "-r", "__node:=fastlio_scan_generation"};
+            if (!output_namespace.empty())
+                for (const auto &topic : {"/odom", "/tf", "/scan", "/lidar_frame_pcd"})
+                {
+                    arguments.emplace_back("-r");
+                    arguments.emplace_back(string(topic) + ":=" + output_namespace + topic);
+                }
+            rclcpp::NodeOptions pipeline_options;
+            pipeline_options.use_global_arguments(false).arguments(arguments).parameter_overrides(pipeline_parameters)
+                .start_parameter_services(false).start_parameter_event_publisher(false);
+            scan_pipeline_ = std::make_shared<sensor_scan_generation::SensorScanGeneration>(pipeline_options);
+        }
 
         //------------------------------------------------------------------------------------------------------
         auto period_ms = std::chrono::milliseconds(static_cast<int64_t>(1000.0 / 100.0));
@@ -995,16 +975,23 @@ public:
         auto map_period_ms = std::chrono::milliseconds(static_cast<int64_t>(1000.0));
         map_pub_timer_ = rclcpp::create_timer(this, this->get_clock(), map_period_ms, std::bind(&LaserMappingNode::map_publish_callback, this));
 
-        map_save_srv_ = this->create_service<std_srvs::srv::Trigger>("map_save", std::bind(&LaserMappingNode::map_save_callback, this, std::placeholders::_1, std::placeholders::_2));
+        map_save_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
+        map_save_srv_ = this->create_service<std_srvs::srv::Trigger>(
+            "map_save", std::bind(&LaserMappingNode::map_save_callback, this,
+            std::placeholders::_1, std::placeholders::_2),
+            rmw_qos_profile_services_default, map_save_group_);
 
         RCLCPP_INFO(this->get_logger(), "Node init finished.");
     }
 
+    rclcpp::CallbackGroup::SharedPtr map_save_callback_group() const { return map_save_group_; }
+
     ~LaserMappingNode()
     {
+        world_cloud_worker_.reset();
         fout_out.close();
         fout_pre.close();
-        fclose(fp);
+        if (fp) fclose(fp);
     }
 
 private:
@@ -1081,8 +1068,11 @@ private:
             feats_down_world->resize(feats_down_size);
 
             V3D ext_euler = SO3ToEuler(state_point.offset_R_L_I);
-            fout_pre<<setw(20)<<Measures.lidar_beg_time - first_lidar_time<<" "<<euler_cur.transpose()<<" "<< state_point.pos.transpose()<<" "<<ext_euler.transpose() << " "<<state_point.offset_T_L_I.transpose()<< " " << state_point.vel.transpose() \
-            <<" "<<state_point.bg.transpose()<<" "<<state_point.ba.transpose()<<" "<<state_point.grav<< endl;
+            if (runtime_pos_log)
+            {
+                fout_pre<<setw(20)<<Measures.lidar_beg_time - first_lidar_time<<" "<<euler_cur.transpose()<<" "<< state_point.pos.transpose()<<" "<<ext_euler.transpose() << " "<<state_point.offset_T_L_I.transpose()<< " " << state_point.vel.transpose() \
+                <<" "<<state_point.bg.transpose()<<" "<<state_point.ba.transpose()<<" "<<state_point.grav<< '\n';
+            }
 
             if(0) // If you need to see map point, change to "if(1)"
             {
@@ -1113,6 +1103,22 @@ private:
 
             double t_update_end = omp_get_wtime();
 
+            // Generate the full-resolution scan and its TF in this process.
+            // No full cloud or pose waits in a DDS relay/synchronizer queue.
+            const bool world_has_subscribers = pubLaserCloudFull_->get_subscription_count() > 0 ||
+                pubLaserCloudFull_->get_intra_process_subscription_count() > 0;
+            sensor_msgs::msg::PointCloud2::SharedPtr registered_cloud;
+            if (scan_pipeline_ || (scan_pub_en && world_has_subscribers))
+                registered_cloud = make_frame_world(scan_pipeline_ ? true : dense_pub_en);
+            if (scan_pipeline_)
+            {
+                auto current_odometry = std::make_shared<nav_msgs::msg::Odometry>();
+                current_odometry->header.stamp = get_ros_time(lidar_end_time);
+                current_odometry->header.frame_id = "camera_init";
+                set_posestamp(current_odometry->pose);
+                scan_pipeline_->processFastlio(registered_cloud, current_odometry);
+            }
+
             /******* Publish odometry *******/
             publish_odometry(pubOdomAftMapped_, tf_broadcaster_);
 
@@ -1127,13 +1133,31 @@ private:
             
             /******* Publish points *******/
             if (path_en)                         publish_path(pubPath_);
-            if (scan_pub_en)      publish_frame_world(pubLaserCloudFull_);
+            if (scan_pub_en && world_has_subscribers)
+                world_cloud_worker_->submit(registered_cloud);
             if (scan_pub_en && scan_body_pub_en) publish_frame_body(pubLaserCloudFull_body_);
             if (effect_pub_en) publish_effect_world(pubLaserCloudEffect_);
             // if (map_pub_en) publish_map(pubLaserCloudMap_);
 
+            const double frame_time_ms = (omp_get_wtime() - t0) * 1000.0;
+            if (frame_time_ms > 1000.0 / std::max(1, p_pre->SCAN_RATE))
+            {
+                RCLCPP_WARN_THROTTLE(
+                    this->get_logger(), *this->get_clock(), 5000,
+                    "LiDAR processing exceeded scan period: %.1f ms, input=%zu, downsampled=%d, saved_voxels=%zu",
+                    frame_time_ms, feats_undistort->size(), feats_down_size, saved_map.size());
+            }
+            const double current_time = this->get_clock()->now().seconds();
+            if (current_time - lidar_end_time > 0.2)
+            {
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                    "Sensor input backlog: scan_age=%.1f ms, lidar_queue=%zu, time_queue=%zu, imu_queue=%zu, latest_lidar_age=%.1f ms, latest_imu_age=%.1f ms",
+                    (current_time - lidar_end_time) * 1000.0, lidar_buffer.size(), time_buffer.size(), imu_buffer.size(),
+                    (current_time - last_timestamp_lidar) * 1000.0, (current_time - last_timestamp_imu) * 1000.0);
+            }
+
             /*** Debug variables ***/
-            if (runtime_pos_log)
+            if (runtime_pos_log && time_log_counter < MAXN)
             {
                 frame_num ++;
                 kdtree_size_end = ikdtree.size();
@@ -1175,9 +1199,15 @@ private:
         RCLCPP_INFO(this->get_logger(), "Saving map to %s...", map_file_path.c_str());
         if (pcd_save_en)
         {
-            res->success = save_to_pcd();
+            std::size_t saved_points = 0;
+            try { res->success = save_to_pcd(saved_points); }
+            catch (const std::exception &e) {
+                res->success = false;
+                res->message = e.what();
+                return;
+            }
             res->message = res->success ?
-                "Map saved with " + std::to_string(pcl_wait_pub->size()) + " points." :
+                "Map saved with " + std::to_string(saved_points) + " points." :
                 "Map is empty or could not be saved.";
         }
         else
@@ -1188,6 +1218,8 @@ private:
     }
 
 private:
+    std::shared_ptr<sensor_scan_generation::SensorScanGeneration> scan_pipeline_;
+    std::unique_ptr<fast_lio::LatestMessagePublisher<sensor_msgs::msg::PointCloud2>> world_cloud_worker_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull_body_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudEffect_;
@@ -1202,6 +1234,7 @@ private:
     rclcpp::TimerBase::SharedPtr timer_;
     rclcpp::TimerBase::SharedPtr map_pub_timer_;
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr map_save_srv_;
+    rclcpp::CallbackGroup::SharedPtr map_save_group_;
 
     bool effect_pub_en = false, map_pub_en = false;
     int effect_feat_num = 0, frame_num = 0;
@@ -1209,7 +1242,7 @@ private:
     bool flg_EKF_converged, EKF_stop_flg = 0;
     double epsi[23] = {0.001};
 
-    FILE *fp;
+    FILE *fp = nullptr;
     ofstream fout_pre, fout_out, fout_dbg;
 };
 
@@ -1219,7 +1252,20 @@ int main(int argc, char** argv)
 
     signal(SIGINT, SigHandle);
 
-    rclcpp::spin(std::make_shared<LaserMappingNode>());
+    // Keep sensor scheduling on its original single-thread executor. File
+    // services have a separate executor and cannot contend for sensor callbacks.
+    auto node = std::make_shared<LaserMappingNode>();
+    rclcpp::executors::SingleThreadedExecutor file_executor;
+    file_executor.add_callback_group(node->map_save_callback_group(), node->get_node_base_interface());
+    std::thread file_thread([&file_executor] { file_executor.spin(); });
+    try { rclcpp::spin(node); }
+    catch (...) {
+        file_executor.cancel();
+        file_thread.join();
+        throw;
+    }
+    file_executor.cancel();
+    file_thread.join();
 
     if (rclcpp::ok())
         rclcpp::shutdown();

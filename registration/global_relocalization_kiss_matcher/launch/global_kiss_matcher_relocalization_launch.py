@@ -14,7 +14,7 @@ def generate_launch_description():
         package_share, "config", "global_kiss_matcher_relocalization.yaml"
     )
     prior_pcd_file = os.path.join(
-        get_package_share_directory("tracer_bringup"), "pcd", "map.pcd"
+        get_package_share_directory("lookie_trio_bringup"), "pcd", "map.pcd"
     )
 
     node = Node(

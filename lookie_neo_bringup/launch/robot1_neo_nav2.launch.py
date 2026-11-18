@@ -55,6 +55,7 @@ def generate_launch_description():
         executable='map_server',
         name='map_server',
         output='screen',
+        remappings=[('/map', '/robot1/map')],
         # 同时传入你的 nav2_params.yaml 和 地图文件路径
         parameters=[params_file, {'yaml_filename': map_yaml_file, 'use_sim_time': use_sim_time}]
     )

@@ -23,7 +23,7 @@ slam_toolbox:
     # Keep enough scans in the TF message filter instead of using the default queue of 1.
     scan_queue_size: 20
     transform_publish_period: 0.02
-    map_update_interval: 0.5
+    map_update_interval: 1.0  # Full occupancy-grid rendering; scan matching continues independently.
     resolution: 0.05
     min_laser_range: 0.45  # 修复：匹配 Livox 最小范围
     max_laser_range: 40.0

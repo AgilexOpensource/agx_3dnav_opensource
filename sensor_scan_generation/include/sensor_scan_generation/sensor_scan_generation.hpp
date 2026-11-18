@@ -9,9 +9,11 @@
 #include "message_filters/subscriber.h"
 #include "message_filters/synchronizer.h"
 #include "message_filters/sync_policies/approximate_time.h"
+#include "message_filters/sync_policies/exact_time.h"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_broadcaster.h"
 #include "tf2_ros/transform_listener.h"
@@ -30,11 +32,22 @@ class SensorScanGeneration : public rclcpp::Node
 public:
     explicit SensorScanGeneration(const rclcpp::NodeOptions & options);
     ~SensorScanGeneration();
+    void processFastlio(
+        const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud,
+        const nav_msgs::msg::Odometry::ConstSharedPtr & odometry);
 
 private:
     std::string lidar_frame_;
     std::string base_footprint_frame_;
     std::string chassis_frame_;
+    std::string odom_frame_;
+    bool use_fastlio_input_;
+    bool publish_scan_;
+    std::string scan_frame_;
+    double min_height_, max_height_, angle_min_, angle_max_, angle_increment_;
+    double scan_time_, range_min_, range_max_, inf_epsilon_;
+    bool use_inf_;
+    tf2::Transform tf_odom_to_fastlio_;
     tf2::Transform tf_lidar_to_base_footprint_;
     bool static_transform_initialized_{false};
     double sync_tolerance_sec_;
@@ -45,6 +58,7 @@ private:
 
     std::unique_ptr<tf2_ros::TransformBroadcaster> br_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_laser_cloud_;
+    rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr pub_scan_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_base_footprint_odometry_;
 
     std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -52,15 +66,21 @@ private:
 
     using SyncPolicy = message_filters::sync_policies::ApproximateTime<
         sensor_msgs::msg::PointCloud2, nav_msgs::msg::Odometry>;
+    using ExactSyncPolicy = message_filters::sync_policies::ExactTime<
+        sensor_msgs::msg::PointCloud2, nav_msgs::msg::Odometry>;
     std::shared_ptr<message_filters::Subscriber<sensor_msgs::msg::PointCloud2>> laser_cloud_sub_;
     std::shared_ptr<message_filters::Subscriber<nav_msgs::msg::Odometry>> odometry_sub_;
     std::shared_ptr<message_filters::Synchronizer<SyncPolicy>> synchronizer_;
+    std::shared_ptr<message_filters::Synchronizer<ExactSyncPolicy>> exact_synchronizer_;
+
+    void odometryHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odometry_msg);
+    void publishScan(const sensor_msgs::msg::PointCloud2 & cloud);
 
     void synchronizedHandler(
         const sensor_msgs::msg::PointCloud2::ConstSharedPtr pcd_msg,
         const nav_msgs::msg::Odometry::ConstSharedPtr odometry_msg);
 
-    bool initializeStaticTransform(const rclcpp::Time & time);
+    bool initializeStaticTransform();
 
     void publishTransform(
         const tf2::Transform & transform, const std::string & parent_frame,

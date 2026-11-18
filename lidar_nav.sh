@@ -28,9 +28,15 @@ source "$SETUP_FILE"
 set -u
 
 required_packages=(
+  lookie_neo_bringup
+  livox_ros_driver2
+  fast_lio
+  sensor_scan_generation
+  lio_interface
   tracer_bringup
-  robot_bringup
   global_relocalization_kiss_matcher
+  nav2_bringup
+  rviz2
 )
 
 missing_packages=()
@@ -51,6 +57,13 @@ fi
 printf -v setup_file_q '%q' "$SETUP_FILE"
 printf -v bashrc_file_q '%q' "$BASHRC_FILE"
 printf -v workspace_root_q '%q' "$WORKSPACE_ROOT"
+DDS_PROFILE_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$(ros2 pkg prefix --share lookie_neo_bringup)/config/mapping_fastdds.xml}"
+if [[ ! -f "$DDS_PROFILE_FILE" ]]; then
+  echo "未找到 Fast DDS 传输配置：$DDS_PROFILE_FILE" >&2
+  exit 1
+fi
+DDS_PROFILE_FILE="$(realpath -- "$DDS_PROFILE_FILE")"
+printf -v dds_profile_q '%q' "$DDS_PROFILE_FILE"
 
 terminal_args=()
 tab_count=0
@@ -64,7 +77,7 @@ add_tab() {
 
   # --command 只占用当前标签页的一个参数，后续 --tab 才能继续被
   # gnome-terminal 解析。直接使用 "-- bash -c" 会吞掉后续标签页参数。
-  shell_command="set +u; [[ -f $bashrc_file_q ]] && source $bashrc_file_q; source $setup_file_q; set -u; cd $workspace_root_q; sleep $delay; echo '[启动] $title'; $command; command_status=\$?; sleep 1; echo '[退出] $title，状态码：'\$command_status; exec bash"
+  shell_command="set +u; [[ -f $bashrc_file_q ]] && source $bashrc_file_q; source $setup_file_q; export FASTRTPS_DEFAULT_PROFILES_FILE=$dds_profile_q; set -u; cd $workspace_root_q; sleep $delay; echo '[启动] $title'; $command; command_status=\$?; sleep 1; echo '[退出] $title，状态码：'\$command_status; exec bash"
   printf -v command_argument 'bash -c %q' "$shell_command"
 
   if ((tab_count == 0)); then

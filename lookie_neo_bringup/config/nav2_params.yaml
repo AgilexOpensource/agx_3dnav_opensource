@@ -134,6 +134,7 @@ global_costmap:
       
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /robot1/map
         map_subscribe_transient_local: True
       
       obstacle_layer:

@@ -121,6 +121,7 @@ typedef struct {
   float intensity;    /**< Reflectivity, published as "intensity" by livox_ros_driver2 */
   uint8_t tag;        /**< Livox point tag   */
   uint8_t line;       /**< Laser line id     */
+  double timestamp;  /**< Absolute point time in ns, from livox_ros_driver2 */
 } LivoxPointXyzrtl;
 }
 POINT_CLOUD_REGISTER_POINT_STRUCT(livox_ros::LivoxPointXyzrtl,
@@ -130,6 +131,7 @@ POINT_CLOUD_REGISTER_POINT_STRUCT(livox_ros::LivoxPointXyzrtl,
     (float, intensity, intensity)
     (uint8_t, tag, tag)
     (uint8_t, line, line)
+    (double, timestamp, timestamp)
 )
 
 class Preprocess

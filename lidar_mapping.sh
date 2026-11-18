@@ -31,11 +31,9 @@ required_packages=(
   lookie_neo_bringup
   livox_ros_driver2
   fast_lio
-  lio_interface
   sensor_scan_generation
-  pointcloud_to_laserscan
   slam_toolbox
-  nav2_bringup
+  rviz2
 )
 
 missing_packages=()
@@ -56,6 +54,15 @@ fi
 printf -v setup_file_q '%q' "$SETUP_FILE"
 printf -v bashrc_file_q '%q' "$BASHRC_FILE"
 printf -v workspace_root_q '%q' "$WORKSPACE_ROOT"
+printf -v rviz_config_q '%q' "$(ros2 pkg prefix --share lookie_neo_bringup)/rviz/slambox.rviz"
+printf -v scan_config_q '%q' "$(ros2 pkg prefix --share lookie_neo_bringup)/config/Pointcloud2d_3d.yaml"
+DDS_PROFILE_FILE="${FASTRTPS_DEFAULT_PROFILES_FILE:-$(ros2 pkg prefix --share lookie_neo_bringup)/config/mapping_fastdds.xml}"
+if [[ ! -f "$DDS_PROFILE_FILE" ]]; then
+  echo "未找到 Fast DDS 建图传输配置：$DDS_PROFILE_FILE" >&2
+  exit 1
+fi
+DDS_PROFILE_FILE="$(realpath -- "$DDS_PROFILE_FILE")"
+printf -v dds_profile_q '%q' "$DDS_PROFILE_FILE"
 
 terminal_args=()
 tab_count=0
@@ -69,7 +76,7 @@ add_tab() {
 
   # --command 只占用当前标签页的一个参数，后续 --tab 才能继续被
   # gnome-terminal 解析。直接使用 "-- bash -c" 会吞掉后续标签页参数。
-  shell_command="set +u; [[ -f $bashrc_file_q ]] && source $bashrc_file_q; source $setup_file_q; set -u; cd $workspace_root_q; sleep $delay; echo '[启动] $title'; $command; command_status=\$?; sleep 1; echo '[退出] $title，状态码：'\$command_status; exec bash"
+  shell_command="set +u; [[ -f $bashrc_file_q ]] && source $bashrc_file_q; source $setup_file_q; export FASTRTPS_DEFAULT_PROFILES_FILE=$dds_profile_q; set -u; cd $workspace_root_q; sleep $delay; echo '[启动] $title'; $command; command_status=\$?; sleep 1; echo '[退出] $title，状态码：'\$command_status; exec bash"
   printf -v command_argument 'bash -c %q' "$shell_command"
 
   if ((tab_count == 0)); then
@@ -92,29 +99,22 @@ add_tab "01 Neo" 0 \
 
 # 当前实机使用 PointCloud2 输出模式及 MID360s_config.json。
 add_tab "02 Livox MID360" 1 \
-  "ros2 launch livox_ros_driver2 rviz_MID360s_launch.py"
+  "ros2 launch livox_ros_driver2 rviz_MID360s_launch.py rviz:=false"
 
-# FAST-LIO 自带 RViz 关闭，最终统一使用 Nav2 RViz。
+# 驱动及 FAST-LIO 自带 RViz 关闭，最终统一使用建图 RViz。
 add_tab "03 FAST-LIO" 5 \
-  "ros2 launch fast_lio mapping.launch.py config_file:=mid360.yaml use_sim_time:=false rviz:=false"
+  "ros2 launch fast_lio mapping.launch.py config_file:=mid360.yaml use_sim_time:=false rviz:=false mapping_scan:=true scan_config_file:=$scan_config_q"
 
-add_tab "04 LIO 接口" 7 \
-  "ros2 launch lio_interface lio_interface_launch.py"
-
-add_tab "05 扫描数据生成" 8 \
-  "ros2 launch sensor_scan_generation sensor_scan_generation_launch.py"
-
-# 此 launch 已配置 cloud_in:=/lidar_frame_pcd，保证 /scan 与里程计 TF 时间同步。
-add_tab "06 点云转激光" 9 \
-  "ros2 launch lookie_neo_bringup pointcloud_to_laserscan_launch.py"
-
-add_tab "07 SLAM Toolbox" 11 \
+# 扫描、底盘里程计和 TF 在 FAST-LIO 内直接生成，不再转发整帧点云。
+add_tab "04 SLAM Toolbox" 11 \
   "ros2 launch lookie_neo_bringup slam_toolbox.launch.py use_sim_time:=false"
 
-add_tab "08 Nav2 与 RViz" 13 \
-  "ros2 launch lookie_neo_bringup robot1_neo_nav2.launch.py"
+# 建图由 SLAM Toolbox 唯一发布 /map。导航 launch 会额外启动静态地图
+# map_server 和等待重定位状态的 Nav2，不应在这里启动。
+add_tab "05 建图 RViz" 13 \
+  "ros2 run rviz2 rviz2 -d $rviz_config_q"
 
 "$TERMINAL_COMMAND" "${terminal_args[@]}"
 
-echo "实机建图/导航指令已提交。"
+echo "实机建图指令已提交；完成后使用 save_map.sh 保存地图。"
 echo "共创建 $tab_count 个标签页，均位于同一个 GNOME Terminal 窗口中。"

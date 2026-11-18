@@ -1,7 +1,7 @@
 /**:
     ros__parameters:
         feature_extract_enable: false
-        point_filter_num: 2
+        point_filter_num: 1              # retain every valid point for the 2D SLAM scan
         max_iteration: 3
         filter_size_surf: 0.3
         filter_size_map: 0.3
@@ -18,7 +18,7 @@
 
         preprocess:
             # 实机用：4, Gazebo用：5
-            lidar_type: 4                # 1 for Livox serials LiDAR, 2 for Velodyne LiDAR, 3 for ouster LiDAR, 4 for any other pointcloud input
+            lidar_type: 4                # MID360 PointCloud2 with absolute point timestamps (ns)
             scan_line:  4
             blind: 0.5
             timestamp_unit: 3
@@ -40,13 +40,13 @@
         publish:
             path_en: false               # disable the ever-growing Path message unless it is needed
             effect_map_en: false         # true: publish Effects
-            map_en: true                # saving is independent; avoid publishing the growing /Laser_map
+            map_en: false               # saving is independent; avoid publishing the growing /Laser_map
             scan_publish_en:  true       # false: close all the point cloud output
-            dense_publish_en: true       # publish the downsampled registered cloud
+            dense_publish_en: true       # publish the full undistorted cloud for 2D SLAM
             scan_bodyframe_pub_en: false  # disable the unused IMU-body-frame cloud
 
         pcd_save:
             pcd_save_en: true
             interval: -1
             voxel_size: 0.2              # accumulated PCD map voxel size, in metres
-            filter_interval: 20          # deduplicate the map every N LiDAR frames
+            # Map voxels are updated incrementally on every frame.

@@ -1,5 +1,7 @@
 #include "preprocess.h"
 
+#include <algorithm>
+#include <cmath>
 #include <pcl/common/common.h>
 
 #define RETURN0 0x00
@@ -479,80 +481,62 @@ void Preprocess::mid360_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &
   pl_corn.clear();
   pl_full.clear();
 
-  pcl::PointCloud<livox_ros::LivoxPointXyzrtl> pl_orig;
-  pcl::fromROSMsg(*msg, pl_orig);
-  int plsize = pl_orig.points.size();
-  if (plsize == 0)
-    return;
-  pl_surf.reserve(plsize);
-
-  /*** These variables only works when no point timestamps given ***/
-  double omega_l = 0.361 * SCAN_RATE;  // scan angular velocity
-  std::vector<bool> is_first(N_SCANS, true);
-  std::vector<double> yaw_fp(N_SCANS, 0.0);    // yaw of first scan point
-  std::vector<float> yaw_last(N_SCANS, 0.0);   // yaw of last scan point
-  std::vector<float> time_last(N_SCANS, 0.0);  // last offset time
-  /*****************************************************************/
-
-  given_offset_time = false;
-  double yaw_first = atan2(pl_orig.points[0].y, pl_orig.points[0].x) * 57.29578;
-  double yaw_end = yaw_first;
-  int layer_first = pl_orig.points[0].line;
-  for (uint i = plsize - 1; i > 0; i--)
+  // MID360 scans are not uniform rotating scans. Inferring time from azimuth
+  // makes FAST-LIO wait for IMU data beyond the actual end of the scan.
+  const auto timestamp_field = std::find_if(
+    msg->fields.begin(), msg->fields.end(), [](const auto &field) {
+      return field.name == "timestamp" &&
+             field.datatype == sensor_msgs::msg::PointField::FLOAT64;
+    });
+  if (timestamp_field == msg->fields.end())
   {
-    if (pl_orig.points[i].line == layer_first)
-    {
-      yaw_end = atan2(pl_orig.points[i].y, pl_orig.points[i].x) * 57.29578;
-      break;
-    }
+    static rclcpp::Clock error_clock(RCL_STEADY_TIME);
+    RCLCPP_ERROR_THROTTLE(
+      rclcpp::get_logger("preprocess"), error_clock, 5000,
+      "MID360 PointCloud2 requires a FLOAT64 timestamp field in nanoseconds; "
+      "use livox_ros_driver2 xfer_format=0");
+    return;
   }
 
-  for (uint i = 0; i < plsize; ++i)
+  pcl::PointCloud<livox_ros::LivoxPointXyzrtl> pl_orig;
+  pcl::fromROSMsg(*msg, pl_orig);
+  pl_surf.reserve(pl_orig.size());
+  const double scan_start_ns = static_cast<double>(rclcpp::Time(msg->header.stamp).nanoseconds());
+  const std::size_t stride = static_cast<std::size_t>(std::max(1, point_filter_num));
+  given_offset_time = true;
+
+  for (std::size_t i = 0; i < pl_orig.size(); ++i)
   {
+    // Keep the final point as well so decimation preserves the scan end time.
+    if (i % stride != 0 && i + 1 != pl_orig.size())
+      continue;
+    const auto &point = pl_orig.points[i];
+    if (point.line >= N_SCANS || !std::isfinite(point.x) ||
+        !std::isfinite(point.y) || !std::isfinite(point.z) ||
+        !std::isfinite(point.timestamp) || point.timestamp < scan_start_ns)
+      continue;
+    if (point.x * point.x + point.y * point.y + point.z * point.z <= blind * blind)
+      continue;
+
     PointType added_pt;
     added_pt.normal_x = 0;
     added_pt.normal_y = 0;
     added_pt.normal_z = 0;
-    added_pt.x = pl_orig.points[i].x;
-    added_pt.y = pl_orig.points[i].y;
-    added_pt.z = pl_orig.points[i].z;
-    added_pt.intensity = pl_orig.points[i].intensity;
-    added_pt.curvature = 0.;
+    added_pt.x = point.x;
+    added_pt.y = point.y;
+    added_pt.z = point.z;
+    added_pt.intensity = point.intensity;
+    added_pt.curvature = (point.timestamp - scan_start_ns) * 1.e-6;  // ns -> ms
+    pl_surf.push_back(added_pt);
+  }
 
-    int layer = pl_orig.points[i].line;
-    double yaw_angle = atan2(added_pt.y, added_pt.x) * 57.2957;
-
-    if (is_first[layer])
-    {
-      // printf("layer: %d; is first: %d", layer, is_first[layer]);
-      yaw_fp[layer] = yaw_angle;
-      is_first[layer] = false;
-      added_pt.curvature = 0.0;
-      yaw_last[layer] = yaw_angle;
-      time_last[layer] = added_pt.curvature;
-      continue;
-    }
-
-    // compute offset time
-    if (yaw_angle <= yaw_fp[layer])
-    {
-      added_pt.curvature = (yaw_fp[layer] - yaw_angle) / omega_l;
-    }
-    else
-    {
-      added_pt.curvature = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
-    }
-
-    if (added_pt.curvature < time_last[layer])
-      added_pt.curvature += 360.0 / omega_l;
-
-    yaw_last[layer] = yaw_angle;
-    time_last[layer] = added_pt.curvature;
-
-    if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z > (blind * blind))
-    {
-      pl_surf.push_back(std::move(added_pt));
-    }
+  // sync_packages() obtains the scan end time from the last retained point.
+  const auto by_time = [](const PointType &a, const PointType &b) {
+    return a.curvature < b.curvature;
+  };
+  if (!std::is_sorted(pl_surf.begin(), pl_surf.end(), by_time))
+  {
+    std::sort(pl_surf.begin(), pl_surf.end(), by_time);
   }
 }
 

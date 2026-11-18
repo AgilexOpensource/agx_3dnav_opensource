@@ -11,6 +11,7 @@ def include_package_launch(
     launch_file,
     launch_directory="launch",
     condition=None,
+    launch_arguments=None,
 ):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -21,6 +22,7 @@ def include_package_launch(
             ])
         ),
         condition=condition,
+        launch_arguments=(launch_arguments or {}).items(),
     )
 
 
@@ -38,11 +40,20 @@ def generate_launch_description():
         "livox_ros_driver2",
         "rviz_MID360s_launch.py",
         launch_directory="launch_ROS2",
+        launch_arguments={"rviz": "false"},
     )
 
     fast_lio = include_package_launch(
         "fast_lio",
         "mapping.launch.py",
+        launch_arguments={
+            "rviz": "false",
+            "mapping_scan": PythonExpression(["'true' if '", mode, "' == 'nav' else 'false'"]),
+            "pcd_save": PythonExpression(["'false' if '", mode, "' == 'nav' else 'config'"]),
+            "imu_sensor_qos": PythonExpression(["'true' if '", mode, "' == 'nav' else 'config'"]),
+            "scan_config_file": PathJoinSubstitution([
+                FindPackageShare("lookie_neo_bringup"), "config", "Pointcloud2d_3d.yaml"]),
+        },
     )
 
     mapping_lio_interface = include_package_launch(
@@ -58,11 +69,13 @@ def generate_launch_description():
     sensor_scan_generation = include_package_launch(
         "sensor_scan_generation",
         "sensor_scan_generation_launch.py",
+        condition=IfCondition(PythonExpression(["'", mode, "' == 'mapping'"])),
     )
 
     pointcloud_to_laserscan = include_package_launch(
         "lookie_neo_bringup",
         "pointcloud_to_laserscan_launch.py",
+        condition=IfCondition(PythonExpression(["'", mode, "' == 'mapping'"])),
     )
 
     return LaunchDescription([
