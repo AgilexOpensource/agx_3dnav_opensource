@@ -28,7 +28,7 @@ source "$SETUP_FILE"
 set -u
 
 required_packages=(
-  tracer_bringup
+  lookie_neo_bringup
   livox_ros_driver2
   fast_lio
   lio_interface
@@ -86,9 +86,9 @@ add_tab() {
   ((tab_count += 1))
 }
 
-# 启动 Tracer。
-add_tab "01 Tracer" 0 \
-  "ros2 launch tracer_bringup tracer_bringup.launch.py"
+# 启动 Neo
+add_tab "01 Neo" 0 \
+  "ros2 launch lookie_neo_bringup lookie_neo_bringup.launch.py"
 
 # 当前实机使用 PointCloud2 输出模式及 MID360s_config.json。
 add_tab "02 Livox MID360" 1 \
@@ -106,13 +106,13 @@ add_tab "05 扫描数据生成" 8 \
 
 # 此 launch 已配置 cloud_in:=/lidar_frame_pcd，保证 /scan 与里程计 TF 时间同步。
 add_tab "06 点云转激光" 9 \
-  "ros2 launch tracer_bringup pointcloud_to_laserscan_launch.py"
+  "ros2 launch lookie_neo_bringup pointcloud_to_laserscan_launch.py"
 
 add_tab "07 SLAM Toolbox" 11 \
-  "ros2 launch tracer_bringup slam_toolbox.launch.py use_sim_time:=false"
+  "ros2 launch lookie_neo_bringup slam_toolbox.launch.py use_sim_time:=false"
 
 add_tab "08 Nav2 与 RViz" 13 \
-  "ros2 launch tracer_bringup robot1_lite_nav2.launch.py"
+  "ros2 launch lookie_neo_bringup robot1_neo_nav2.launch.py"
 
 "$TERMINAL_COMMAND" "${terminal_args[@]}"
 

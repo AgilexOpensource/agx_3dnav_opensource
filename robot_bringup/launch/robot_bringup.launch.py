@@ -2,32 +2,37 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 
 
 DEFAULT_LAUNCH_FILES = {
-    "tracer": "tracer_bringup.launch.py",
-    "scout": "bringup.launch.py",
+    "lookie_neo": "lookie_neo_bringup.launch.py",
+    "lookie_trio": "lookie_trio_bringup.launch.py",
 }
 
 LAUNCH_FILE_FALLBACKS = {
-    ("scout", "slam_toolbox.launch.py"): "slam_box.launch.py",
-    ("scout", "scout_nav2_bringup.launch.py"): "nav2_diff.launch.py",
+    ("lookie_trio", "slam_toolbox.launch.py"): "slam_box.launch.py",
+    ("lookie_trio", "lookie_trio_nav2_bringup.launch.py"): "nav2_diff.launch.py",
 }
 
 
 def include_robot_launch(context):
-    robot_type = LaunchConfiguration("robot_type").perform(context).lower()
-    launch_file = LaunchConfiguration("launch_file").perform(context)
+    robot_type = LaunchConfiguration("robot_type").perform(context)
 
     if robot_type not in DEFAULT_LAUNCH_FILES:
-        supported = ", ".join(DEFAULT_LAUNCH_FILES)
+        entered_value = robot_type or "<empty>"
         raise RuntimeError(
-            f"Unsupported robot_type '{robot_type}'. Supported values: {supported}"
+            f"Invalid robot_type '{entered_value}'. Enter exactly 'lookie_neo' "
+            "or 'lookie_trio', for example: robot_type:=lookie_neo"
         )
 
+    launch_file = LaunchConfiguration("launch_file").perform(context)
     package_name = f"{robot_type}_bringup"
     launch_file = launch_file or DEFAULT_LAUNCH_FILES[robot_type]
     launch_path = os.path.join(
@@ -60,8 +65,13 @@ def generate_launch_description():
         [
             DeclareLaunchArgument(
                 "robot_type",
-                default_value="tracer",
-                description="Robot platform to start: tracer or scout",
+                default_value=EnvironmentVariable(
+                    "ROBOT_TYPE",
+                    default_value="",
+                ),
+                description=(
+                    "Robot type from ROBOT_TYPE: lookie_neo or lookie_trio"
+                ),
             ),
             DeclareLaunchArgument(
                 "launch_file",

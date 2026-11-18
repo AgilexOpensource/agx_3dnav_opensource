@@ -81,17 +81,17 @@ add_tab() {
   ((tab_count += 1))
 }
 
-add_tab "01 Tracer" 0 \
-  "ros2 launch tracer_bringup tracer_bringup.launch.py"
+add_tab "01 Neo" 0 \
+  "ros2 launch lookie_neo_bringup lookie_neo_bringup.launch.py"
 
 add_tab "02 激光雷达导航" 1 \
-  "ros2 launch robot_bringup open_lidar.launch.py mode:=nav"
+  "ros2 launch lookie_neo_bringup open_lidar.launch.py mode:=nav"
 
 add_tab "03 全局重定位" 8 \
   "ros2 launch global_relocalization_kiss_matcher global_kiss_matcher_relocalization_launch.py"
 
 add_tab "04 Nav2 与 RViz" 10 \
-  "ros2 launch tracer_bringup robot1_lite_nav2.launch.py"
+  "ros2 launch lookie_neo_bringup robot1_neo_nav2.launch.py"
 
 "$TERMINAL_COMMAND" "${terminal_args[@]}"
 

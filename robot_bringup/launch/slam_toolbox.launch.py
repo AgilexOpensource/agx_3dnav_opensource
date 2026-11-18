@@ -10,6 +10,11 @@ from launch_ros.actions import Node
 def generate_launch_description():
     use_sim_time = LaunchConfiguration("use_sim_time")
     slam_params_file = LaunchConfiguration("slam_params_file")
+    rviz_config_file = os.path.join(
+        get_package_share_directory("robot_bringup"),
+        "rviz",
+        "slambox.rviz",
+    )
 
     return LaunchDescription(
         [
@@ -33,6 +38,14 @@ def generate_launch_description():
                 name="slam_toolbox",
                 output="screen",
                 parameters=[slam_params_file, {"use_sim_time": use_sim_time}],
+            ),
+            Node(
+                package="rviz2",
+                executable="rviz2",
+                name="rviz2",
+                output="screen",
+                arguments=["-d", rviz_config_file],
+                parameters=[{"use_sim_time": use_sim_time}],
             ),
         ]
     )

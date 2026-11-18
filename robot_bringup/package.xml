@@ -3,7 +3,7 @@
 <package format="3">
   <name>robot_bringup</name>
   <version>0.0.1</version>
-  <description>Unified launch entry point for Tracer and Scout robots.</description>
+  <description>Unified launch entry point for LookieNeo and LookieTrio robots.</description>
 
   <maintainer email="agilex@agilex.ai">agilex</maintainer>
   <license>BSD-3-Clause</license>
@@ -13,9 +13,13 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>scout_bringup</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>global_relocalization_kiss_matcher</exec_depend>
+  <exec_depend>lookie_neo_base</exec_depend>
+  <exec_depend>lookie_trio_base</exec_depend>
+  <exec_depend>lookie_trio_bringup</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
-  <exec_depend>tracer_bringup</exec_depend>
+  <exec_depend>lookie_neo_bringup</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
