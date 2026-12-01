@@ -1,2 +1,5 @@
-
-tracer_ros2/tracer_bringup/pcd/test.pcd
+build/
+install/
+log/
+__pycache__/
+*.pyc
