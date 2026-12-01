@@ -26,6 +26,7 @@
 #include <net/if.h>
 // #include <ros/package.h>
 #include <tinyxml2.h>
+#include "ament_index_cpp/get_package_share_directory.hpp"
 #include <list>
 #include <thread>
 
@@ -450,8 +451,7 @@ int main(int argc, const char *argv[]) {
     std::string root,path;
 
     try {
-        // root = ament_index_cpp::get_package_share_directory("livox_ros_driver2");
-        root = "/home/agilex/robot1_lite_nav_ws/src/livox_ros_driver2";
+        root = ament_index_cpp::get_package_share_directory("livox_ros_driver2");
     } catch (const std::exception & ex) {
         std::cerr << "Failed to locate livox_ros_driver2 package: " << ex.what() << std::endl;
         return -1;

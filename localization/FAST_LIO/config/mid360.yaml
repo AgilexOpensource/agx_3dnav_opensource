@@ -7,7 +7,7 @@
         filter_size_map: 0.3
         cube_side_length: 1000.0
         runtime_pos_log_enable: false
-        map_file_path: "/home/agilex/robot1_lite_nav_ws/src/tracer_ros2/tracer_bringup/pcd/map.pcd"
+        map_file_path: "nav_map.pcd"   # 相对路径，写到启动时的工作目录
 
         common:
             lid_topic:  "/livox/lidar"
