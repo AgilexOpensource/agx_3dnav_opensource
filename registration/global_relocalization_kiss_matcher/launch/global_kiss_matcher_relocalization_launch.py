@@ -2,6 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -13,9 +15,7 @@ def generate_launch_description():
     params_file = os.path.join(
         package_share, "config", "global_kiss_matcher_relocalization.yaml"
     )
-    prior_pcd_file = os.path.join(
-        get_package_share_directory("lookie_trio_bringup"), "pcd", "map.pcd"
-    )
+    prior_pcd_file = LaunchConfiguration("prior_pcd_file")
 
     node = Node(
         package="global_relocalization_kiss_matcher",
@@ -35,4 +35,8 @@ def generate_launch_description():
         parameters=[params_file],
     )
 
-    return LaunchDescription([node, tf_broadcaster])
+    return LaunchDescription([
+        DeclareLaunchArgument("prior_pcd_file", description="Prior point cloud map (PCD)."),
+        node,
+        tf_broadcaster,
+    ])
