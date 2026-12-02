@@ -45,6 +45,7 @@ controller_server:
     # 局部控制器(DWB)配置
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
+      xy_goal_tolerance: 0.035
       transform_tolerance: 0.2
       debug_trajectory_details: True
       min_vel_x: -0.26                  # 最小线速度（不支持倒车设为0，支持可设为负）
