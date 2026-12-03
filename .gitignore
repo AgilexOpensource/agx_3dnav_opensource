@@ -1,2 +1,8 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
 
-tracer_ros2/tracer_bringup/pcd/test.pcd
+# FAST-LIO map output when started from the repository root
+/nav_map.pcd

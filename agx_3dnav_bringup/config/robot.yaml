@@ -1,0 +1,35 @@
+# 机器人适配参数：agx_3dnav_bringup 的 launch 从这里取默认值。
+#
+# 接入自己的机器人时，复制一份改好后用 robot_config:=<yaml> 传入，
+# 或用同名 launch 参数逐项覆盖（lidar_xyz 对应 lidar_x / lidar_y / lidar_z）。
+#
+# base_link_height     base_footprint -> base_link 的 z（m），取自机器人 URDF。
+# lidar_xyz            base_link -> livox_frame 的平移（m），取自机器人 URDF。
+# livox_config         MID360 网络配置 JSON；相对路径相对本文件所在目录，
+#                      空值使用 livox_ros_driver2 自带的 MID360s_config.json。
+# livox_auto_ip        true 时以 livox_config 为模板，启动驱动前自动发现雷达、填入主机与雷达 IP，
+#                      生成到 $ROS_HOME/agx_3dnav_bringup/livox_config.json（仓库文件不变）；
+#                      false 时原样使用 livox_config（手动指定 IP，或自定义驱动参数）。
+# livox_interface      连雷达的网卡名（如 enp3s0），空值依次尝试本机已启用的 IPv4 网卡。
+# footprint            车体轮廓 [[x, y], ...]（base_footprint 下，m，至少 3 点），写入两张代价地图；
+#                      空值沿用 Nav2 参数文件里的 footprint。
+# nav2_params_file     Nav2 参数文件，按底盘运动学选：nav2_diff.yaml（差速，DWB）、
+#                      nav2_diff_mppi.yaml（差速，MPPI）、nav2_omni.yaml（全向，DWB）；
+#                      相对路径先找本文件所在目录，再找本包 config/。
+# cmd_vel_topic        底盘订阅的速度话题。空值表示底盘直接订阅 /cmd_vel；
+#                      非空时启动 cmd_vel_bridge，把 /cmd_vel 限幅后转发过去。
+# max_*_velocity       cmd_vel_bridge 的最终限幅（线速度为平面合速度），应略高于 Nav2 参数文件里
+#                      velocity_smoother 的 max_velocity，只做安全兜底。
+#
+# 下面是通用外参，不对应任何具体车型。
+
+base_link_height: 0.1
+lidar_xyz: [0.2, 0.0, 0.105]
+livox_config: ''
+livox_auto_ip: true
+livox_interface: ''
+footprint: [[0.21, 0.195], [0.21, -0.195], [-0.21, -0.195], [-0.21, 0.195]]
+nav2_params_file: nav2_diff.yaml
+cmd_vel_topic: ''
+max_linear_velocity: 0.30
+max_angular_velocity: 1.00

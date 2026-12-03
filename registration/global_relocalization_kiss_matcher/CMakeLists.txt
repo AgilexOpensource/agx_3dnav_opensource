@@ -134,34 +134,6 @@ target_link_libraries(inter_frame_alignment
   gtsam
 )
 
-add_library(global_small_gicp_relocalization_node SHARED
-  src/global_small_gicp_relocalization.cpp
-  src/slam/loop_closure.cpp
-)
-target_include_directories(global_small_gicp_relocalization_node PUBLIC include)
-target_link_libraries(global_small_gicp_relocalization_node
-  ${PCL_LIBRARIES}
-  small_gicp
-  OpenMP::OpenMP_CXX
-  kiss_matcher::kiss_matcher_core
-  gtsam
-)
-ament_target_dependencies(global_small_gicp_relocalization_node
-  rclcpp
-  rclcpp_components
-  sensor_msgs
-  geometry_msgs
-  nav_msgs
-  visualization_msgs
-  tf2_ros
-  tf2_eigen
-  pcl_conversions
-)
-rclcpp_components_register_node(global_small_gicp_relocalization_node
-  PLUGIN "global_small_gicp_relocalization::GlobalSmallGicpRelocalizationNode"
-  EXECUTABLE global_small_gicp_relocalization_exec
-)
-
 add_library(global_kiss_matcher_relocalization_node SHARED
   src/global_kiss_matcher_relocalization.cpp
   src/slam/loop_closure.cpp
@@ -204,7 +176,6 @@ install(TARGETS
   run_kiss_matcher
   kiss_matcher_sam
   inter_frame_alignment
-  global_small_gicp_relocalization_node
   global_kiss_matcher_relocalization_node
   map_odom_tf_broadcaster
   LIBRARY DESTINATION lib
@@ -220,7 +191,6 @@ install(DIRECTORY launch config rviz
 # environment hook, so a freshly sourced workspace can locate the component
 # libraries without relying on an LD_LIBRARY_PATH inherited from an old shell.
 ament_export_libraries(
-  global_small_gicp_relocalization_node
   global_kiss_matcher_relocalization_node
 )
 

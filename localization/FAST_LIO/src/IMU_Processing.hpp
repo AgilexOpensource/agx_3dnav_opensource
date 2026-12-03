@@ -190,9 +190,11 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
     N ++;
   }
   state_ikfom init_state = kf_state.get_x();
-  init_state.grav = S2(- mean_acc / mean_acc.norm() * G_m_s2);
-  
-  //state_inout.rot = Eye3d; // Exp(mean_acc.cross(V3D(0, 0, -1 / scale_gravity)));
+  // 世界系在开机时做重力对齐：z 轴竖直，只保留开机朝向作为 yaw。若直接用开机时的
+  // IMU 系，雷达的安装倾角会原样进入地图，且随开机朝向变化，建图与导航之间会差出
+  // roll/pitch。
+  init_state.rot = SO3(Eigen::Quaterniond::FromTwoVectors(mean_acc.normalized(), V3D(0, 0, 1)));
+  init_state.grav = S2(V3D(0, 0, -G_m_s2));
   init_state.bg  = mean_gyr;
   init_state.offset_T_L_I = Lidar_T_wrt_IMU;
   init_state.offset_R_L_I = Lidar_R_wrt_IMU;

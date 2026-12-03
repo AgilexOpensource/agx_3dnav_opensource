@@ -31,7 +31,7 @@ livox_ros2_params = [
     {"output_data_type": output_type},
     {"frame_id": frame_id},
     {"lvx_file_path": lvx_file_path},
-    {"user_config_path": user_config_path},
+    {"user_config_path": LaunchConfiguration('user_config_path')},
     {"cmdline_input_bd_code": cmdline_bd_code}
 ]
 
@@ -55,6 +55,8 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='true', description='Start the driver RViz'),
+        DeclareLaunchArgument('user_config_path', default_value=user_config_path,
+                              description='Lidar network configuration JSON'),
         livox_driver,
         livox_rviz,
         # launch.actions.RegisterEventHandler(
