@@ -68,6 +68,7 @@ link_directories(${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
 
 find_package(GTSAM REQUIRED)
+find_package(small_gicp REQUIRED)
 find_package(OpenMP REQUIRED)
 
 ################################################################################
@@ -111,7 +112,7 @@ ament_target_dependencies(kiss_matcher_sam
 target_link_libraries(kiss_matcher_sam
   kiss_matcher::kiss_matcher_core
   ${PCL_LIBRARIES}
-  small_gicp
+  small_gicp::small_gicp
   gtsam
 )
 
@@ -130,7 +131,7 @@ ament_target_dependencies(inter_frame_alignment
 target_link_libraries(inter_frame_alignment
   kiss_matcher::kiss_matcher_core
   ${PCL_LIBRARIES}
-  small_gicp
+  small_gicp::small_gicp
   gtsam
 )
 
@@ -141,7 +142,7 @@ add_library(global_kiss_matcher_relocalization_node SHARED
 target_include_directories(global_kiss_matcher_relocalization_node PUBLIC include)
 target_link_libraries(global_kiss_matcher_relocalization_node
   ${PCL_LIBRARIES}
-  small_gicp
+  small_gicp::small_gicp
   OpenMP::OpenMP_CXX
   kiss_matcher::kiss_matcher_core
   gtsam
