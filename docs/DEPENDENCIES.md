@@ -34,6 +34,9 @@ cmake -S /tmp/ROBIN-v.1.2.7 -B /tmp/ROBIN-v.1.2.7/build -DCMAKE_BUILD_TYPE=Relea
 cmake --build /tmp/ROBIN-v.1.2.7/build -j"$(nproc)"
 sudo cmake --install /tmp/ROBIN-v.1.2.7/build
 
+# 刷新共享库缓存，否则运行时找不到 /usr/local/lib 下的 libpmc.so、liblivox_lidar_sdk_shared.so
+sudo ldconfig
+
 # 装完清理临时源码与构建目录
 rm -rf /tmp/Livox-SDK2 /tmp/ROBIN-v.1.2.7 /tmp/robin.tar.gz
 ```
@@ -69,9 +72,10 @@ colcon build --symlink-install --packages-up-to agx_3dnav_bringup \
 
 内存较小的机器可加 `--parallel-workers 2` 并设置 `MAKEFLAGS=-j6`。
 
-## 5. 已知构建风险
+## 5. 已知构建与运行风险
 
 | 包 | 风险 | 处理 |
 | --- | --- | --- |
 | `global_relocalization_kiss_matcher` | 缺 `robin`/`TBB`/`GTSAM` 时 CMake 失败 | 按第 2 节安装 `robin` 与 `libtbb-dev`；`gtsam` 由第 3 节的 rosdep 装上 |
 | `livox_ros_driver2` | 缺 Livox-SDK2 时失败 | 先装 SDK |
+| `global_relocalization_kiss_matcher` | 能编译，但启动时 `global_kiss_matcher_relocalization_exec` 以 exit code -6 退出，报 `libpmc.so: cannot open shared object file` | 装完第 2 节的依赖后没有执行 `sudo ldconfig`，补执行后重启导航 |
