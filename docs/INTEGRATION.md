@@ -134,7 +134,7 @@ ros2 topic echo <cmd_vel_topic>
 | TF 报 “multiple parents” | 底盘与 FAST-LIO 是否都发布了 `odom→base_footprint`；额外加的桥接静态 TF 是否与底盘 TF 冲突 |
 | SLAM Toolbox 大量丢帧 | 是否用了 `legacy_scan:=true`；检查 `/scan` 与 TF 时间戳 |
 | 点云地图保存失败 | `fastlio_mid360.yaml` 的 `map_file_path` 是否为相对路径且工作目录可写 |
-| 换场地后重定位一直失败 | 先跑 `scripts/check_map.py`：墙线覆盖是否 ≥ 95%（二维墙格 0.35 m 内有三维点）；地面倾角是否 > 1°（地图未做重力对齐，需重建）；两张图是否来自同一次建图 |
+| 换场地后重定位一直失败 | 先跑 `scripts/check_map.py`：墙线覆盖是否 ≥ 95%（二维墙格 0.35 m 内有三维点）；是否警告地面倾角 > 1°（地图未做重力对齐，需重建；墙线比对不支持该倾角时只作提示、不警告）；两张图是否来自同一次建图 |
 
 ## 8. 二维切片的调参
 

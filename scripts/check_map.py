@@ -204,12 +204,8 @@ def inside_fraction(points, bbox):
     return hits / len(points)
 
 
-def fit_floor(points, cell=1.0):
-    """拟合地面平面 z = a*x + b*y + c，返回 (a, b, c, 倾角°, 参与的地面格数) 或 None。
-
-    每个 cell 取最低处的一层点（3% 分位附近聚集 ≥10 个点才算地面），再做两轮
-    剔除离群格的最小二乘。只为墙线比对找地面高度，不追求精度。
-    """
+def floor_samples(points, cell=1.0):
+    """每个 cell 取最低处的一层点（3% 分位附近聚集 ≥10 个点），返回 [(x, y, z), ...]。"""
     cells = {}
     for x, y, z in points:
         cells.setdefault((math.floor(x / cell), math.floor(y / cell)), []).append((x, y, z))
@@ -224,6 +220,29 @@ def fit_floor(points, cell=1.0):
             continue
         n = len(floor_pts)
         samples.append((sum(p[0] for p in floor_pts) / n, sum(p[1] for p in floor_pts) / n, low))
+    return samples
+
+
+def flat_floor_height(points, default=-0.2):
+    """水平地面的高度：各格最低层里偏低的那一簇的中位数；看不到地面时返回 default。
+
+    没扫到地面的格（只有墙、货架）最低层会偏高，所以取低位簇而不是全体中位数。
+    """
+    lows = sorted(z for _, _, z in floor_samples(points))
+    if not lows:
+        return default
+    base = lows[len(lows) // 10]
+    cluster = [z for z in lows if abs(z - base) < 0.1]
+    return cluster[len(cluster) // 2]
+
+
+def fit_floor(points, cell=1.0):
+    """拟合地面平面 z = a*x + b*y + c，返回 (a, b, c, 倾角°, 参与的地面格数) 或 None。
+
+    用 floor_samples 的每格最低层，再做两轮剔除离群格的最小二乘。地面点少、
+    很多格只看到墙或货架底部时结果可能明显偏斜，调用方要和水平地面对比后再采信。
+    """
+    samples = floor_samples(points, cell)
     if len(samples) < 6:
         return None
 
@@ -478,19 +497,32 @@ def main():
         problems.append('二维地图没有占据栅格：地图可能是空的，或阈值配置不对。')
 
     floor = fit_floor(points) if points else None
+    # 拟合平面只有在墙线比对上不比水平地面差时才采信：地面格少时拟合会严重偏斜，
+    # 拿它划高度带会把整片墙点排除掉，误报"两张图不配套"
+    floor_trusted = False
+    if points and occupied:
+        flat = (0.0, 0.0, flat_floor_height(points))
+        coverage, walls, used = wall_coverage(map_info, points, args.wall_tolerance, flat)
+        plane = flat
+        if floor and floor[3] > 0.1:
+            fitted = wall_coverage(map_info, points, args.wall_tolerance, floor[:3])
+            if fitted[0] >= coverage - 0.01:
+                coverage, walls, used = fitted
+                plane = floor[:3]
+                floor_trusted = True
+        else:
+            floor_trusted = floor is not None
+        tight, _, _ = wall_coverage(map_info, points, args.wall_drift_tolerance, plane)
     if floor:
-        print(f'  地面倾角  {floor[3]:.2f}°（{floor[4]} 个地面格）')
-        if floor[3] > 1.0:
+        print(f'  地面倾角  {floor[3]:.2f}°（{floor[4]} 个地面格）'
+              + ('' if floor_trusted or not (points and occupied)
+                 else f'，墙线比对不支持该倾角，按水平地面 z={plane[2]:+.2f} 比对'))
+        if floor[3] > 1.0 and (floor_trusted or not (points and occupied)):
             warnings.append(
                 f'点云地面整体倾斜 {floor[3]:.1f}°（{floor[4]} 个地面格）：地面本身有坡度、地面格太少，'
                 '或建图时世界系没有重力对齐。若是后者请重新建图，否则导航开机朝向与建图时不同，'
                 '全局重定位可能失败。')
     if points and occupied:
-        # 拟合失败（几乎看不到地面）时退回雷达高度：地面约在 -0.2 m。
-        plane = floor[:3] if floor else (0.0, 0.0, -0.2)
-        coverage, walls, used = wall_coverage(
-            map_info, points, args.wall_tolerance, plane)
-        tight, _, _ = wall_coverage(map_info, points, args.wall_drift_tolerance, plane)
         print(f'  墙线覆盖  {coverage * 100:.1f}%（{args.wall_tolerance:.2f} m 内）/ '
               f'{tight * 100:.1f}%（{args.wall_drift_tolerance:.2f} m 内），'
               f'{walls} 个墙格，参与比较 {used} 点')
@@ -523,7 +555,7 @@ def main():
 
     if pcd_z is not None and pcd_z[1] - pcd_z[0] > 30.0:
         warnings.append('点云高度跨度超过 30 m，可能混入了远处噪点或建图时定位发散。')
-    if pcd_z is not None and pcd_z[0] < -1.0 and not (floor and floor[3] > 1.0):
+    if pcd_z is not None and pcd_z[0] < -1.0 and not (floor_trusted and floor[3] > 1.0):
         warnings.append('点云最低点在 -1 m 以下，检查 livox_frame 安装高度的外参是否偏高。')
 
     print()
